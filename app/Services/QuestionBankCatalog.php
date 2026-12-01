@@ -110,7 +110,8 @@ class QuestionBankCatalog
                     ->values(),
                 'search_text' => QuestionTaxonomy::key(implode(' ', array_filter([
                     $bank->title,
-                    $bank->exam_board,
+                    // Com a banca oculta, buscar pelo nome dela não deve revelar os cadernos.
+                    config('questions.show_exam_board') ? $bank->exam_board : null,
                     $bank->exam_name,
                     $bankQuestions->pluck('subject')->unique()->implode(' '),
                     $bankQuestions->pluck('topic')->unique()->implode(' '),

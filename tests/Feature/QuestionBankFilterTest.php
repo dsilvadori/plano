@@ -98,6 +98,7 @@ class QuestionBankFilterTest extends TestCase
 
     public function test_index_search_matches_topics_and_exam_metadata(): void
     {
+        config(['questions.show_exam_board' => true]);
         $admin = User::factory()->create(['role' => 'admin']);
         $this->bank('Caderno A', [['Informática', 'Windows 10']], ['exam_board' => 'vunesp', 'exam_name' => 'Gabaritando Contagem']);
         $this->bank('Caderno B', [['Matemática', 'Porcentagem']], ['exam_board' => 'fgv']);
@@ -189,5 +190,40 @@ class QuestionBankFilterTest extends TestCase
         $this->actingAs($admin)->get(route('questions.show', [$bank, 'assunto' => 'Porcentagem']))
             ->assertSee('id="questao-'.$first->id.'"', false)
             ->assertDontSee('id="questao-'.$second->id.'"', false);
+    }
+
+    public function test_exam_board_is_hidden_from_students_by_default(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        $course = Course::factory()->create(['name' => 'Curso Alfa']);
+        $student->courses()->attach($course->id, ['source' => 'manual']);
+        $module = CourseModule::factory()->create(['course_id' => $course->id]);
+        $this->bank('Caderno Porcentagem', [['Matemática', 'Porcentagem']], ['exam_board' => 'Vunesp'])->modules()->attach($module);
+        $this->bank('Caderno Juros', [['Matemática', 'Juros']], ['exam_board' => 'FGV'])->modules()->attach($module);
+
+        $this->actingAs($student)
+            ->get(route('questions.index'))
+            ->assertOk()
+            ->assertDontSee('filter-banca', false)
+            ->assertDontSee('>FGV</span>', false)
+            ->assertDontSee('Filtre por matéria, assunto, curso, banca');
+
+        // Filtro pela URL é ignorado e a busca não encontra cadernos pela banca.
+        $this->actingAs($student)
+            ->get(route('questions.index', ['banca' => 'FGV']))
+            ->assertSee('Caderno Porcentagem')
+            ->assertSee('Caderno Juros')
+            ->assertDontSee('Banca:');
+
+        $this->actingAs($student)
+            ->get(route('questions.index', ['q' => 'fgv']))
+            ->assertDontSee('Caderno Juros');
+
+        config(['questions.show_exam_board' => true]);
+
+        $this->actingAs($student)
+            ->get(route('questions.index'))
+            ->assertSee('filter-banca', false)
+            ->assertSee('>FGV</span>', false);
     }
 }

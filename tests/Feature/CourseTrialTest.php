@@ -430,4 +430,46 @@ class CourseTrialTest extends TestCase
 
         $this->assertNull($student->fresh()->cpf);
     }
+
+    public function test_existing_buyer_without_cpf_is_not_asked_for_cpf_nor_offered_trial(): void
+    {
+        [$course, $lesson] = $this->courseWithPdfLesson();
+        $other = Course::factory()->create(['status' => 'published', 'checkout_url' => 'https://checkout.example.com/outro']);
+        $buyer = User::factory()->create(['role' => 'student', 'cpf' => null]);
+        $buyer->courses()->attach($course->id, ['source' => 'tutory']);
+
+        $this->post(route('login'), ['email' => $buyer->email, 'password' => 'password'])
+            ->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($buyer);
+
+        $this->actingAs($buyer)
+            ->get(route('courses.lessons.show', [$course->slug, $lesson]))
+            ->assertOk()
+            ->assertSee('Baixar livro digital');
+
+        $this->actingAs($buyer)
+            ->get(route('courses.index'))
+            ->assertOk()
+            ->assertDontSee('data-trial-button', false)
+            ->assertSee('https://checkout.example.com/outro', false);
+
+        $this->actingAs($buyer)
+            ->get(route('courses.show', $other->slug))
+            ->assertOk()
+            ->assertDontSee('name="cpf"', false)
+            ->assertDontSee('Testar 7 dias grátis')
+            ->assertSee('https://checkout.example.com/outro', false);
+
+        $this->actingAs($buyer)
+            ->post(route('courses.trial.store', $other->slug))
+            ->assertSessionHas('trial_error')
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($buyer)
+            ->patch(route('profile.update'), ['name' => 'Aluno Antigo', 'email' => $buyer->email])
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull($buyer->fresh()->cpf);
+        $this->assertFalse($buyer->fresh()->hasUsedTrial());
+    }
 }
