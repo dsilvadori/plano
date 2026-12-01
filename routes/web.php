@@ -1,7 +1,10 @@
 <?php
 
 use App\Http\Controllers\Admin\UserImpersonationController;
+use App\Http\Controllers\CommunityController;
+use App\Http\Controllers\CommunityProfileController;
 use App\Http\Controllers\CourseCatalogController;
+use App\Http\Controllers\CourseTrialController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicStorageController;
@@ -45,6 +48,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/dashboard/meus-cursos', [CourseCatalogController::class, 'mine'])->name('courses.mine');
     Route::get('/dashboard/busca', [CourseCatalogController::class, 'search'])->name('courses.search');
     Route::get('/dashboard/cursos/{course:slug}', [CourseCatalogController::class, 'show'])->name('courses.show');
+    Route::post('/dashboard/cursos/{course:slug}/teste-gratis', [CourseTrialController::class, 'store'])
+        ->middleware('throttle:10,1')
+        ->name('courses.trial.store');
     Route::get('/dashboard/cursos/{course:slug}/modulos', [CourseCatalogController::class, 'modules'])->name('courses.modules.index');
     Route::get('/dashboard/cursos/{course:slug}/modulos/{module}/trilhas', [CourseCatalogController::class, 'moduleTracks'])->name('courses.modules.tracks.index');
     Route::get('/dashboard/cursos/{course:slug}/modulos/{module}/trilhas/{track}/aulas', [CourseCatalogController::class, 'trackLessons'])->name('courses.modules.tracks.lessons.index');
@@ -102,6 +108,16 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::patch('/profile/comunidade', [CommunityProfileController::class, 'update'])->name('profile.community.update');
+
+    Route::get('/comunidade', [CommunityController::class, 'index'])->name('community.index');
+    Route::get('/comunidade/{profile}', [CommunityController::class, 'show'])->name('community.show');
+    Route::post('/comunidade/{profile}/seguir', [CommunityController::class, 'follow'])
+        ->middleware('throttle:30,1')
+        ->name('community.follow');
+    Route::delete('/comunidade/{profile}/seguir', [CommunityController::class, 'unfollow'])
+        ->middleware('throttle:30,1')
+        ->name('community.unfollow');
 });
 
 require __DIR__.'/auth.php';

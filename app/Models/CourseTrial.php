@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class CourseTrial extends Model
+{
+    /** Duração do teste grátis de um curso. */
+    public const DURATION_DAYS = 7;
+
+    protected $fillable = [
+        'user_id',
+        'course_id',
+        'cpf',
+        'started_at',
+        'expires_at',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'started_at' => 'datetime',
+            'expires_at' => 'datetime',
+        ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function course(): BelongsTo
+    {
+        return $this->belongsTo(Course::class);
+    }
+
+    public function isActive(): bool
+    {
+        return $this->expires_at->isFuture();
+    }
+
+    public function isExpired(): bool
+    {
+        return ! $this->isActive();
+    }
+
+    public function daysLeft(): int
+    {
+        if ($this->isExpired()) {
+            return 0;
+        }
+
+        return max(1, (int) ceil(now()->diffInHours($this->expires_at) / 24));
+    }
+
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->where('course_trials.expires_at', '>', now());
+    }
+}

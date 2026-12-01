@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Users\Tables;
 use App\Models\Course;
 use App\Services\ManualStudentCourseLinker;
 use App\Services\UserImpersonation;
+use App\Support\Cpf;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -25,6 +26,11 @@ class UsersTable
             ->columns([
                 TextColumn::make('name')->label('Nome')->searchable()->sortable(),
                 TextColumn::make('email')->label('E-mail')->searchable(),
+                TextColumn::make('cpf')
+                    ->label('CPF')
+                    ->formatStateUsing(fn (?string $state): string => Cpf::format($state))
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('role')
                     ->label('Perfil')
                     ->badge()

@@ -129,6 +129,7 @@ class Course extends Model
         'status',
         'is_active',
         'is_featured',
+        'allows_trial',
         'sort_order',
         'metadata',
     ];
@@ -136,6 +137,7 @@ class Course extends Model
     protected $casts = [
         'is_active' => 'boolean',
         'is_featured' => 'boolean',
+        'allows_trial' => 'boolean',
         'exam_date' => 'date',
         'metadata' => 'array',
     ];

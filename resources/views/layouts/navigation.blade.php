@@ -40,9 +40,15 @@
                 <div class="user-card rounded-3xl border border-white/10 bg-white/5 p-4">
                     <p class="text-sm font-semibold text-slate-50">{{ Auth::user()->name }}</p>
                     <p class="mt-1 text-sm text-slate-400">{{ Auth::user()->email }}</p>
+                    @php $navTrial = Auth::user()->isStudent() ? Auth::user()->courseTrial : null; @endphp
                     <p class="mt-3 text-xs uppercase tracking-[0.25em] text-amber-300">
                         {{ Auth::user()->isAdmin() ? 'Admin' : 'Aluno' }}
                     </p>
+                    @if ($navTrial?->isActive() && $navTrial->course)
+                        <a href="{{ route('courses.show', $navTrial->course->slug) }}" class="mt-2 inline-flex rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1 text-xs font-semibold text-sky-100">
+                            Teste grátis · {{ $navTrial->daysLeft() }} dia(s)
+                        </a>
+                    @endif
                 </div>
 
                 @if ($impersonatorName)
@@ -69,13 +75,14 @@
                     <a href="{{ route('courses.mine') }}" class="nav-pill {{ request()->routeIs('courses.mine') ? 'nav-pill-active' : '' }}">Meus cursos</a>
                     <a href="{{ route('study-plans.dashboard') }}" class="nav-pill {{ request()->routeIs('study-plans.dashboard') ? 'nav-pill-active' : '' }}">Plano de Estudos</a>
                     <a href="{{ route('questions.index') }}" class="nav-pill {{ request()->routeIs('questions.*') ? 'nav-pill-active' : '' }}">Banco de questões</a>
+                    <a href="{{ route('community.index') }}" class="nav-pill {{ request()->routeIs('community.*') ? 'nav-pill-active' : '' }}">Comunidade</a>
                 @else
                     <a href="{{ route('dashboard') }}" class="nav-pill {{ request()->routeIs('dashboard') ? 'nav-pill-active' : '' }}">Início</a>
                 @endif
                 @if (Auth::user()->isAdmin())
                     <a href="/admin" class="nav-pill">Painel admin</a>
                 @endif
-                <a href="{{ route('profile.edit') }}" class="nav-pill">Perfil</a>
+                <a href="{{ route('profile.edit') }}" class="nav-pill {{ request()->routeIs('profile.edit') ? 'nav-pill-active' : '' }}">Perfil</a>
             </div>
 
             <div class="mt-6">
@@ -118,6 +125,7 @@
                 <a href="{{ route('courses.mine') }}" class="nav-pill {{ request()->routeIs('courses.mine') ? 'nav-pill-active' : '' }}">Meus cursos</a>
                 <a href="{{ route('study-plans.dashboard') }}" class="nav-pill {{ request()->routeIs('study-plans.dashboard') ? 'nav-pill-active' : '' }}">Plano de Estudos</a>
                 <a href="{{ route('questions.index') }}" class="nav-pill {{ request()->routeIs('questions.*') ? 'nav-pill-active' : '' }}">Banco de questões</a>
+                <a href="{{ route('community.index') }}" class="nav-pill {{ request()->routeIs('community.*') ? 'nav-pill-active' : '' }}">Comunidade</a>
             @else
                 <a href="{{ route('dashboard') }}" class="nav-pill {{ request()->routeIs('dashboard') ? 'nav-pill-active' : '' }}">Início</a>
             @endif
@@ -131,7 +139,7 @@
             <p data-ios-install-hint class="hidden rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-slate-300">
                 No iPhone ou iPad, abra pelo Safari, toque em Compartilhar e depois em Adicionar à Tela de Início.
             </p>
-            <a href="{{ route('profile.edit') }}" class="nav-pill">Perfil</a>
+            <a href="{{ route('profile.edit') }}" class="nav-pill {{ request()->routeIs('profile.edit') ? 'nav-pill-active' : '' }}">Perfil</a>
             <form method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button type="submit" class="nav-pill w-full text-left">Sair</button>

@@ -26,6 +26,7 @@ class PublicStorageController extends Controller
         return str_starts_with($path, 'question-images/')
             || str_starts_with($path, 'course-thumbnails/')
             || str_starts_with($path, 'track-thumbnails/')
-            || str_starts_with($path, 'teacher-thumbnails/');
+            || str_starts_with($path, 'teacher-thumbnails/')
+            || str_starts_with($path, 'avatars/');
     }
 }

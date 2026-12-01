@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Users\Schemas;
 use App\Models\Course;
 use App\Models\StudentCourse;
 use App\Models\User;
+use App\Rules\Cpf;
+use App\Support\Cpf as CpfHelper;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -21,6 +23,22 @@ class UserForm
                 TextInput::make('name')->label('Nome')->required(),
                 TextInput::make('email')->label('E-mail')->email()->required()->unique(ignoreRecord: true),
                 TextInput::make('phone')->label('Telefone'),
+                TextInput::make('cpf')
+                    ->label('CPF')
+                    ->mask('999.999.999-99')
+                    ->rule(new Cpf)
+                    ->rule(fn (?User $record) => function (string $attribute, mixed $value, \Closure $fail) use ($record) {
+                        $taken = User::query()
+                            ->where('cpf', CpfHelper::normalize((string) $value))
+                            ->when($record, fn ($query) => $query->whereKeyNot($record->getKey()))
+                            ->exists();
+
+                        if ($taken) {
+                            $fail('Este CPF já está cadastrado em outra conta.');
+                        }
+                    })
+                    ->formatStateUsing(fn (?string $state): ?string => $state ? CpfHelper::format($state) : null)
+                    ->dehydrateStateUsing(fn (?string $state): ?string => CpfHelper::normalize($state) ?: null),
                 Select::make('role')
                     ->label('Perfil')
                     ->options([
