@@ -41,15 +41,77 @@
         </div>
     </x-slot>
 
-    @unless ($hasAccess)
-        <section class="mb-6 rounded-3xl border border-amber-400/20 bg-amber-400/10 p-6">
-            <p class="text-sm uppercase tracking-[0.25em] text-amber-300">Acesso bloqueado</p>
-            <h2 class="mt-2 text-2xl font-semibold text-white">Este curso ainda não está na sua área.</h2>
-            <p class="mt-3 max-w-2xl text-sm text-amber-100/90">Você pode visualizar módulos e trilhas, mas precisa de matrícula ativa para assistir às aulas.</p>
+    @if (session('trial_error'))
+        <div class="mb-6 rounded-2xl border border-rose-400/30 bg-rose-400/10 px-5 py-4 text-sm text-rose-100" role="alert">
+            {{ session('trial_error') }}
+        </div>
+    @endif
+
+    @if ($isTrialAccess && $courseTrial)
+        <section class="mb-6 rounded-3xl border border-sky-400/20 bg-sky-400/10 p-6" data-trial-banner>
+            <p class="text-sm uppercase tracking-[0.25em] text-sky-200">Teste grátis</p>
+            <h2 class="mt-2 text-2xl font-semibold text-white">
+                @if (session('trial_started'))
+                    Seu teste começou! Bons estudos.
+                @else
+                    Faltam {{ $courseTrial->daysLeft() }} dia(s) do seu teste.
+                @endif
+            </h2>
+            <p class="mt-3 max-w-2xl text-sm text-sky-100/90">
+                Você pode assistir às aulas, montar seu plano e resolver as questões deste curso até
+                {{ $courseTrial->expires_at->timezone('America/Sao_Paulo')->format('d/m/Y \à\s H:i') }}.
+                O download de materiais (livros digitais e resumos em PDF) é liberado após a matrícula.
+            </p>
             @if ($course->checkout_url)
                 <a href="{{ $course->checkout_url }}" target="_blank" rel="noopener noreferrer" class="mt-5 inline-flex rounded-2xl bg-amber-300 px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-amber-400/20">
-                    Comprar acesso
+                    Garantir minha matrícula
                 </a>
+            @endif
+        </section>
+    @endif
+
+    @unless ($hasAccess)
+        <section class="mb-6 rounded-3xl border border-amber-400/20 bg-amber-400/10 p-6">
+            @if ($canStartTrial)
+                <p class="text-sm uppercase tracking-[0.25em] text-amber-300">Teste grátis</p>
+                <h2 class="mt-2 text-2xl font-semibold text-white">Experimente este curso por {{ \App\Models\CourseTrial::DURATION_DAYS }} dias, sem pagar nada.</h2>
+                <p class="mt-3 max-w-2xl text-sm text-amber-100/90">Aulas, plano de estudos e banco de questões liberados durante o teste. O download de materiais fica disponível só para alunos matriculados. Cada pessoa (CPF) pode testar um único curso.</p>
+                <div class="mt-5 flex flex-wrap items-end gap-3">
+                    <form method="POST" action="{{ route('courses.trial.store', $course->slug) }}" class="flex flex-wrap items-end gap-3">
+                        @csrf
+                        @if (auth()->user()->cpf)
+                            <p class="text-xs text-amber-100/80">CPF {{ \App\Support\Cpf::mask(auth()->user()->cpf) }}</p>
+                        @else
+                            <div>
+                                <label for="trial-cpf" class="block text-xs font-semibold uppercase tracking-wide text-amber-100/80">Seu CPF</label>
+                                <x-cpf-input id="trial-cpf" class="mt-1 w-56" :value="old('cpf')" required />
+                            </div>
+                        @endif
+                        <button type="submit" class="inline-flex rounded-2xl bg-amber-300 px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-amber-400/20">
+                            Testar grátis por {{ \App\Models\CourseTrial::DURATION_DAYS }} dias
+                        </button>
+                    </form>
+                    @if ($course->checkout_url)
+                        <a href="{{ $course->checkout_url }}" target="_blank" rel="noopener noreferrer" class="inline-flex rounded-2xl border border-amber-300/30 bg-amber-300/10 px-5 py-3 text-sm font-semibold text-amber-100">
+                            Comprar acesso
+                        </a>
+                    @endif
+                </div>
+                <x-input-error :messages="$errors->get('cpf')" class="mt-3" />
+            @else
+                <p class="text-sm uppercase tracking-[0.25em] text-amber-300">Acesso bloqueado</p>
+                @if ($courseTrial && $courseTrial->isExpired())
+                    <h2 class="mt-2 text-2xl font-semibold text-white">Seu teste grátis deste curso terminou.</h2>
+                    <p class="mt-3 max-w-2xl text-sm text-amber-100/90">Seu progresso e seu plano continuam salvos. Faça a matrícula para continuar de onde parou.</p>
+                @else
+                    <h2 class="mt-2 text-2xl font-semibold text-white">Este curso ainda não está na sua área.</h2>
+                    <p class="mt-3 max-w-2xl text-sm text-amber-100/90">Você pode visualizar módulos e trilhas, mas precisa de matrícula ativa para assistir às aulas.</p>
+                @endif
+                @if ($course->checkout_url)
+                    <a href="{{ $course->checkout_url }}" target="_blank" rel="noopener noreferrer" class="mt-5 inline-flex rounded-2xl bg-amber-300 px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-amber-400/20">
+                        Comprar acesso
+                    </a>
+                @endif
             @endif
         </section>
     @endunless

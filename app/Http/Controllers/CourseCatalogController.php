@@ -16,6 +16,7 @@ use App\Models\StudyPlan;
 use App\Models\StudyPlanItem;
 use App\Models\User;
 use App\Notifications\LessonCommentSubmittedNotification;
+use App\Services\CourseTrialStarter;
 use App\Services\LessonCommentGuard;
 use App\Services\LessonSummaryPdfGenerator;
 use App\Services\PandaAiResourceActivator;
@@ -32,15 +33,15 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification as MailNotification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Throwable;
-use Illuminate\Support\Facades\Notification as MailNotification;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Throwable;
 
 class CourseCatalogController extends Controller
 {
@@ -85,7 +86,7 @@ class CourseCatalogController extends Controller
                 ->with(['sphere', 'educationLevel'])
                 ->withCount(['modules', 'lessons'])
                 ->orderBy('sort_order')
-                ->orderBy('name')
+                ->orderBy('name'),
             ])
             ->orderBy('sort_order')
             ->orderBy('name')
@@ -98,7 +99,7 @@ class CourseCatalogController extends Controller
                 ->with(['sphere', 'educationLevel'])
                 ->withCount(['modules', 'lessons'])
                 ->orderBy('sort_order')
-                ->orderBy('name')
+                ->orderBy('name'),
             ])
             ->orderBy('sort_order')
             ->orderBy('name')
@@ -196,12 +197,12 @@ class CourseCatalogController extends Controller
         ]);
     }
 
-    public function show(Course $course): View
+    public function show(Course $course, CourseTrialStarter $trialStarter): View
     {
-        return $this->modules($course);
+        return $this->modules($course, $trialStarter);
     }
 
-    public function modules(Course $course): View
+    public function modules(Course $course, CourseTrialStarter $trialStarter): View
     {
         $user = request()->user();
 
@@ -231,6 +232,10 @@ class CourseCatalogController extends Controller
             'continueLesson' => $hasAccess ? $this->continueLessonForCourse($course, $user) : null,
             'trackEntryLessons' => $hasAccess ? $this->trackEntryLessonsForCourse($course, $user) : collect(),
             'activePlan' => $hasAccess ? $this->activePlanForCourse($user, $course) : null,
+            'courseTrial' => $user->courseTrial?->course_id === $course->id ? $user->courseTrial : null,
+            'isTrialAccess' => $hasAccess && $user->isTrialOnlyForCourse($course),
+            'canStartTrial' => ! $hasAccess && $trialStarter->canStart($user, $course),
+            'trialBlockReason' => $hasAccess ? null : $trialStarter->blockReason($user, $course),
         ]);
     }
 
@@ -362,6 +367,7 @@ class CourseCatalogController extends Controller
         $currentIndex = $orderedLessons->search(fn (Lesson $orderedLesson) => $orderedLesson->is($lesson));
 
         $planLessonContext = $this->planLessonContextForLesson($user, $course, $lesson);
+        $canDownloadMaterial = $user->canDownloadCourseMaterial($course);
 
         return view('dashboard.courses.lesson', [
             'course' => $course,
@@ -378,10 +384,12 @@ class CourseCatalogController extends Controller
             'pandaTutorUrl' => $this->pandaTutorUrlForLesson($lesson),
             'pandaTutorCandidateUrl' => $this->pandaTutorCandidateUrlForLesson($lesson),
             'pandaTutorConfigUrl' => $this->pandaTutorConfigUrlForLesson($lesson),
-            'digitalBookDownloadUrl' => $this->digitalBookPathExists($lesson)
+            'digitalBookDownloadUrl' => $canDownloadMaterial && $this->digitalBookPathExists($lesson)
                 ? route('courses.lessons.digital-book.download', [$course->slug, $lesson])
                 : null,
-            'lessonPdfEmbedUrl' => $this->lessonPdfEmbedUrl($course, $lesson),
+            'lessonPdfEmbedUrl' => $this->lessonPdfEmbedUrl($course, $lesson, $canDownloadMaterial),
+            'canDownloadMaterial' => $canDownloadMaterial,
+            'courseTrial' => $canDownloadMaterial ? null : $user->courseTrial,
         ]);
     }
 
@@ -477,6 +485,7 @@ class CourseCatalogController extends Controller
         abort_unless($course->is_active && $course->status === 'published', 404);
         abort_unless($lesson->status !== 'archived' && $this->lessonBelongsToCourse($lesson, $course), 404);
         abort_unless($this->userCanAccessCourse($user, $course), 403);
+        abort_unless($user->canDownloadCourseMaterial($course), 403, 'Download disponível apenas para alunos matriculados.');
 
         $summary = $this->lessonSummaryText($lesson);
 
@@ -512,6 +521,7 @@ class CourseCatalogController extends Controller
     public function downloadLessonDigitalBook(Course $course, Lesson $lesson): BinaryFileResponse
     {
         $this->authorizeLessonDigitalBookAccess(request()->user(), $course, $lesson);
+        abort_unless(request()->user()->canDownloadCourseMaterial($course), 403, 'Download disponível apenas para alunos matriculados.');
 
         $path = (string) $lesson->digital_book_path;
 
@@ -1056,14 +1066,17 @@ class CourseCatalogController extends Controller
         abort_unless($this->userCanAccessCourse($user, $course) || $hasActivePlanLessonAccess, 403);
     }
 
-    protected function lessonPdfEmbedUrl(Course $course, Lesson $lesson): ?string
+    protected function lessonPdfEmbedUrl(Course $course, Lesson $lesson, bool $canDownloadMaterial = true): ?string
     {
         if ($lesson->type !== 'pdf') {
             return null;
         }
 
         if ($this->digitalBookPathExists($lesson)) {
-            return route('courses.lessons.digital-book.show', [$course->slug, $lesson]);
+            $url = route('courses.lessons.digital-book.show', [$course->slug, $lesson]);
+
+            // No teste grátis o PDF é só para leitura: esconde a barra (salvar/imprimir) do visualizador.
+            return $canDownloadMaterial ? $url : $url.'#toolbar=0&navpanes=0';
         }
 
         $driveFileId = (string) data_get($lesson->metadata, 'drive_file_id', '');
@@ -1123,6 +1136,11 @@ class CourseCatalogController extends Controller
 
     protected function userHasActivePlanLessonAccess(User $user, Course $course, Lesson $lesson): bool
     {
+        // Plano criado durante o teste grátis não mantém o acesso depois que o teste acaba.
+        if ($user->isTrialOnlyForCourse($course) && $user->activeTrialCourseId() !== (int) $course->id) {
+            return false;
+        }
+
         return $lesson->studyPlanItems()
             ->whereHas('studyPlan', fn (Builder $query) => $query
                 ->where('user_id', $user->id)

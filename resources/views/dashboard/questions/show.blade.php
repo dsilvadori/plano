@@ -5,7 +5,12 @@
                 {{ $bank->modules->pluck('name')->merge($bank->tracks->pluck('name'))->merge($bank->lessons->pluck('title'))->take(2)->join(' / ') ?: 'Banco de questões' }}
             </p>
             <h1 class="mt-2 text-3xl font-semibold text-white">{{ $bank->title }}</h1>
-            <p class="mt-3 max-w-2xl text-sm text-slate-300">{{ $questions->count() }} questão(ões) para praticar.</p>
+            <p class="mt-3 max-w-2xl text-sm text-slate-300">
+                {{ $stats['total'] }} questão(ões) · {{ $stats['answered'] }} resolvida(s)
+                @if ($stats['answered'] > 0)
+                    · {{ (int) round(($stats['correct'] / $stats['answered']) * 100) }}% de acerto
+                @endif
+            </p>
             @if ($returnPlan)
                 <a href="{{ route('study-plans.show', $returnPlan) }}" class="mt-4 inline-flex rounded-2xl border border-sky-400/20 bg-sky-400/10 px-4 py-3 text-sm font-semibold text-sky-100">
                     Voltar para o plano
@@ -13,6 +18,52 @@
             @endif
         </div>
     </x-slot>
+
+    @php
+        $showCounts = [
+            'todas' => $stats['total'],
+            'nao-respondidas' => $stats['unanswered'],
+            'erradas' => $stats['wrong'],
+            'acertadas' => $stats['correct'],
+        ];
+        $baseQuery = array_filter([
+            'plan_id' => $returnPlan?->id,
+            'assunto' => $topic !== '' ? $topic : null,
+        ]);
+    @endphp
+
+    <div class="card-panel mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between" data-question-show-filters>
+        <div class="flex flex-wrap gap-2" role="tablist" aria-label="Filtrar questões">
+            @foreach ($showFilters as $value => $label)
+                <a href="{{ route('questions.show', [$bank, ...array_filter($baseQuery + ['mostrar' => $value === 'todas' ? null : $value])]) }}"
+                   role="tab" aria-selected="{{ $show === $value ? 'true' : 'false' }}"
+                   @class([
+                       'rounded-full border px-3 py-1.5 text-xs font-semibold transition',
+                       'border-amber-300/50 bg-amber-300 text-slate-950' => $show === $value,
+                       'border-white/10 bg-white/5 text-slate-200 hover:border-sky-400/30' => $show !== $value,
+                   ])>{{ $label }} <span class="opacity-70">({{ $showCounts[$value] }})</span></a>
+            @endforeach
+        </div>
+
+        @if ($topics->count() > 1)
+            <form method="GET" action="{{ route('questions.show', $bank) }}" class="flex items-center gap-2">
+                @if ($returnPlan)
+                    <input type="hidden" name="plan_id" value="{{ $returnPlan->id }}">
+                @endif
+                @if ($show !== 'todas')
+                    <input type="hidden" name="mostrar" value="{{ $show }}">
+                @endif
+                <label for="bank-topic" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Assunto</label>
+                <select id="bank-topic" name="assunto" onchange="this.form.submit()" class="rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-sm text-slate-100">
+                    <option value="">Todos</option>
+                    @foreach ($topics as $option)
+                        <option value="{{ $option['label'] }}" @selected(\App\Support\QuestionTaxonomy::key($topic) === \App\Support\QuestionTaxonomy::key($option['label']))>{{ $option['label'] }} ({{ $option['count'] }})</option>
+                    @endforeach
+                </select>
+                <noscript><button type="submit" class="rounded-xl border border-white/10 px-3 py-2 text-sm">Filtrar</button></noscript>
+            </form>
+        @endif
+    </div>
 
     <div class="space-y-5">
         @forelse ($questions as $question)
@@ -127,7 +178,19 @@
             </article>
         @empty
             <div class="card-panel">
-                <p class="text-sm text-slate-300">Este banco ainda não tem questões publicadas.</p>
+                @if ($stats['total'] > 0)
+                    <p class="text-sm text-slate-300">
+                        @switch($show)
+                            @case('nao-respondidas') Você já respondeu todas as questões deste filtro. @break
+                            @case('erradas') Nenhuma questão errada aqui. Muito bem! @break
+                            @case('acertadas') Você ainda não acertou questões deste filtro. @break
+                            @default Nenhuma questão encontrada com esse filtro.
+                        @endswitch
+                    </p>
+                    <a href="{{ route('questions.show', [$bank, ...array_filter(['plan_id' => $returnPlan?->id])]) }}" class="mt-3 inline-flex rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-100">Ver todas as questões</a>
+                @else
+                    <p class="text-sm text-slate-300">Este banco ainda não tem questões publicadas.</p>
+                @endif
             </div>
         @endforelse
     </div>

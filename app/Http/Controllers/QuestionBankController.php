@@ -9,25 +9,51 @@ use App\Models\Question;
 use App\Models\QuestionAttempt;
 use App\Models\QuestionBank;
 use App\Models\StudyPlan;
+use App\Services\QuestionBankCatalog;
+use App\Support\QuestionTaxonomy;
 use App\Support\QuestionTextRenderer;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Str;
 
 class QuestionBankController extends Controller
 {
-    public function index(Request $request): View
+    public const SHOW_FILTERS = [
+        'todas' => 'Todas',
+        'nao-respondidas' => 'Não respondidas',
+        'erradas' => 'Erradas',
+        'acertadas' => 'Acertadas',
+    ];
+
+    public function index(Request $request, QuestionBankCatalog $catalog): View
     {
         $user = $request->user();
 
         abort_unless($user->canAccessStudentArea(), 403);
 
+        $filters = [
+            'q' => Str::of((string) $request->query('q', ''))->squish()->substr(0, 100)->value(),
+            'materia' => $this->stringFilter($request, 'materia'),
+            'assunto' => $this->stringFilter($request, 'assunto'),
+            'curso' => $this->stringFilter($request, 'curso'),
+            'banca' => $this->stringFilter($request, 'banca'),
+            'concurso' => $this->stringFilter($request, 'concurso'),
+            'situacao' => array_key_exists((string) $request->query('situacao'), QuestionBankCatalog::STATUSES)
+                ? (string) $request->query('situacao')
+                : '',
+            'ordem' => array_key_exists((string) $request->query('ordem'), QuestionBankCatalog::SORTS)
+                ? (string) $request->query('ordem')
+                : 'titulo',
+        ];
+
         $banks = QuestionBank::query()
             ->with(['modules', 'tracks', 'lessons'])
-            ->withCount(['questions' => fn ($query) => $query->where('status', 'published')])
             ->where('status', 'published')
+            ->whereHas('questions', fn ($query) => $query->where('status', 'published'))
             ->where(function (Builder $query) use ($user): void {
                 if ($user->isAdmin()) {
                     return;
@@ -35,12 +61,47 @@ class QuestionBankController extends Controller
 
                 $this->scopeAccessibleBanks($query, $user);
             })
-            ->orderBy('title')
             ->get();
 
+        $entries = $catalog->entries($user, $banks);
+        $filtered = $catalog->sort($catalog->filter($entries, $filters), $filters['ordem'])->values();
+
+        $perPage = 24;
+        $page = max(1, $request->integer('page', 1));
+        $paginator = new LengthAwarePaginator(
+            $filtered->forPage($page, $perPage)->values(),
+            $filtered->count(),
+            $perPage,
+            $page,
+            ['path' => $request->url(), 'query' => array_filter($request->query(), fn ($value, $key) => $key !== 'page' && filled($value), ARRAY_FILTER_USE_BOTH)],
+        );
+
+        $activeFilters = collect($filters)
+            ->except('ordem')
+            ->filter(fn ($value) => filled($value));
+
         return view('dashboard.questions.index', [
-            'banks' => $banks,
+            'entries' => $paginator,
+            'filters' => $filters,
+            'activeFilters' => $activeFilters,
+            'facets' => $catalog->facets($entries, $filters['materia'], $user),
+            'statuses' => QuestionBankCatalog::STATUSES,
+            'sorts' => QuestionBankCatalog::SORTS,
+            'totals' => [
+                'banks' => $entries->count(),
+                'questions' => $entries->sum('total'),
+                'answered' => $entries->sum('answered'),
+                'correct' => $entries->sum('correct'),
+                'wrong' => $entries->sum('wrong'),
+            ],
         ]);
+    }
+
+    protected function stringFilter(Request $request, string $key): string
+    {
+        $value = $request->query($key);
+
+        return is_string($value) ? Str::of($value)->squish()->substr(0, 255)->value() : '';
     }
 
     public function show(Request $request, QuestionBank $questionBank): View
@@ -58,7 +119,46 @@ class QuestionBankController extends Controller
                 ->latest('answered_at')])
             ->where('status', 'published');
 
-        $questions = $query->get();
+        $allQuestions = $query->get();
+        $show = array_key_exists((string) $request->query('mostrar'), self::SHOW_FILTERS)
+            ? (string) $request->query('mostrar')
+            : 'todas';
+        $topic = $this->stringFilter($request, 'assunto');
+        $topicKey = QuestionTaxonomy::key($topic);
+
+        $questions = $allQuestions->filter(function (Question $question) use ($show, $topicKey): bool {
+            $attempt = $question->attempts->first();
+
+            if ($topicKey !== '' && QuestionTaxonomy::key(QuestionTaxonomy::topic($question->topic)) !== $topicKey) {
+                return false;
+            }
+
+            return match ($show) {
+                'nao-respondidas' => ! $attempt,
+                'erradas' => $attempt && ! $attempt->is_correct,
+                'acertadas' => $attempt && $attempt->is_correct,
+                default => true,
+            };
+        })->values();
+
+        $answeredQuestions = $allQuestions->filter(fn (Question $question) => $question->attempts->isNotEmpty());
+        $correctCount = $answeredQuestions->filter(fn (Question $question) => $question->attempts->first()->is_correct)->count();
+        $stats = [
+            'total' => $allQuestions->count(),
+            'answered' => $answeredQuestions->count(),
+            'correct' => $correctCount,
+            'wrong' => $answeredQuestions->count() - $correctCount,
+            'unanswered' => $allQuestions->count() - $answeredQuestions->count(),
+        ];
+
+        $topics = $allQuestions
+            ->map(fn (Question $question) => QuestionTaxonomy::topic($question->topic))
+            ->filter()
+            ->groupBy(fn (string $value) => QuestionTaxonomy::key($value))
+            ->map(fn ($group) => ['label' => $group->first(), 'count' => $group->count()])
+            ->sortBy(fn (array $option) => QuestionTaxonomy::key($option['label']))
+            ->values();
+
         $returnPlan = null;
 
         if ($request->integer('plan_id')) {
@@ -72,6 +172,11 @@ class QuestionBankController extends Controller
             'bank' => $questionBank,
             'questions' => $questions,
             'returnPlan' => $returnPlan,
+            'show' => $show,
+            'showFilters' => self::SHOW_FILTERS,
+            'topic' => $topic,
+            'topics' => $topics,
+            'stats' => $stats,
         ]);
     }
 

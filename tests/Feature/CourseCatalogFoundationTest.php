@@ -439,6 +439,7 @@ class CourseCatalogFoundationTest extends TestCase
             'name' => 'Curso bloqueado',
             'status' => 'published',
             'checkout_url' => 'https://checkout.example.com/curso',
+            'allows_trial' => false,
         ]);
 
         $student->courses()->attach($enrolledCourse, ['source' => 'manual']);

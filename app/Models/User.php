@@ -5,22 +5,23 @@ namespace App\Models;
 use App\Notifications\CourseAccessGrantedNotification;
 use App\Notifications\ResetPasswordNotification;
 use App\Notifications\SetPasswordNotification;
-use Illuminate\Database\Eloquent\Builder;
+use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
-use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
-#[Fillable(['name', 'email', 'password', 'role', 'access_expires_at', 'phone', 'tutory_customer_id', 'last_login_at'])]
+#[Fillable(['name', 'email', 'password', 'role', 'access_expires_at', 'phone', 'cpf', 'tutory_customer_id', 'last_login_at'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser
 {
@@ -146,7 +147,11 @@ class User extends Authenticatable implements FilamentUser
             ->get(['courses.id', 'courses.name', 'courses.slug']);
     }
 
-    public function availableCoursesQuery(): Builder
+    /**
+     * Cursos que o usuário pode acessar agora. Por padrão inclui o curso em teste grátis;
+     * passe false para considerar só acesso pago/liberado (matrícula, assinatura, admin).
+     */
+    public function availableCoursesQuery(bool $includeTrial = true): Builder
     {
         if ($this->isAdmin() || $this->hasActiveSubscription()) {
             return Course::query()
@@ -162,10 +167,11 @@ class User extends Authenticatable implements FilamentUser
         $linkedNames = $linkedCourses->pluck('name')->filter()->unique()->values()->all();
         $linkedSlugs = $linkedCourses->pluck('slug')->filter()->unique()->values()->all();
         $linkedComboNames = $linkedCourses->pluck('combo_name')->filter()->unique()->values()->all();
+        $trialCourseId = $includeTrial ? $this->activeTrialCourseId() : null;
 
         return Course::query()
             ->where('is_active', true)
-            ->where(function (Builder $query) use ($linkedCourseIds, $linkedProductIds, $linkedNames, $linkedSlugs, $linkedComboNames): void {
+            ->where(function (Builder $query) use ($linkedCourseIds, $linkedProductIds, $linkedNames, $linkedSlugs, $linkedComboNames, $trialCourseId): void {
                 $query->whereHas('studentCourses', fn (Builder $query) => $query
                     ->where('student_courses.user_id', $this->getKey())
                     ->active());
@@ -189,7 +195,59 @@ class User extends Authenticatable implements FilamentUser
                 if ($linkedComboNames !== []) {
                     $query->orWhereIn('combo_name', $linkedComboNames);
                 }
+
+                if ($trialCourseId !== null) {
+                    $query->orWhere('id', $trialCourseId);
+                }
             });
+    }
+
+    public function courseTrial(): HasOne
+    {
+        return $this->hasOne(CourseTrial::class);
+    }
+
+    public function hasUsedTrial(): bool
+    {
+        return $this->courseTrial()->exists();
+    }
+
+    public function activeTrialCourseId(): ?int
+    {
+        $trial = $this->courseTrial;
+
+        return $trial && $trial->course_id && $trial->isActive() ? (int) $trial->course_id : null;
+    }
+
+    public function hasPaidAccessToCourse(Course $course): bool
+    {
+        return $this->availableCoursesQuery(includeTrial: false)
+            ->whereKey($course->getKey())
+            ->exists();
+    }
+
+    /**
+     * Verdadeiro quando o único vínculo do usuário com o curso é o teste grátis
+     * (ativo ou vencido). Nesse caso os materiais não podem ser baixados.
+     */
+    public function isTrialOnlyForCourse(Course $course): bool
+    {
+        if ($this->isAdmin()) {
+            return false;
+        }
+
+        $trial = $this->courseTrial;
+
+        if (! $trial || (int) $trial->course_id !== (int) $course->getKey()) {
+            return false;
+        }
+
+        return ! $this->hasPaidAccessToCourse($course);
+    }
+
+    public function canDownloadCourseMaterial(Course $course): bool
+    {
+        return ! $this->isTrialOnlyForCourse($course);
     }
 
     public function studentCourses(): HasMany
@@ -213,6 +271,46 @@ class User extends Authenticatable implements FilamentUser
         return $this->courses()->where(fn (Builder $query) => $query
             ->whereNull('student_courses.expires_at')
             ->orWhere('student_courses.expires_at', '>', now()));
+    }
+
+    public function profile(): HasOne
+    {
+        return $this->hasOne(UserProfile::class);
+    }
+
+    /**
+     * Perfil da comunidade, criado na primeira vez com um @usuario sugerido a partir do nome.
+     */
+    public function communityProfile(): UserProfile
+    {
+        if ($this->profile) {
+            return $this->profile;
+        }
+
+        $profile = $this->profile()->create([
+            'username' => UserProfile::suggestUsername($this->name, $this->id),
+        ]);
+
+        $this->setRelation('profile', $profile);
+
+        return $profile;
+    }
+
+    /** Pessoas que este usuário segue. */
+    public function following(): BelongsToMany
+    {
+        return $this->belongsToMany(self::class, 'user_follows', 'follower_id', 'followed_id')->withTimestamps();
+    }
+
+    /** Pessoas que seguem este usuário. */
+    public function followers(): BelongsToMany
+    {
+        return $this->belongsToMany(self::class, 'user_follows', 'followed_id', 'follower_id')->withTimestamps();
+    }
+
+    public function isFollowing(User $user): bool
+    {
+        return $this->following()->whereKey($user->getKey())->exists();
     }
 
     public function studyPlans(): HasMany

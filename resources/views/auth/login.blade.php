@@ -47,4 +47,11 @@
         </div>
     </form>
 
+    @if (Route::has('register'))
+        <div class="mt-6 rounded-2xl border border-amber-300/20 bg-amber-300/10 p-4 text-sm text-amber-50">
+            <p class="font-semibold">Ainda não é aluno?</p>
+            <p class="mt-1 text-amber-100/90">Crie uma conta e teste um curso por {{ \App\Models\CourseTrial::DURATION_DAYS }} dias grátis.</p>
+            <a href="{{ route('register') }}" class="mt-3 inline-flex rounded-xl bg-amber-300 px-4 py-2 font-semibold text-slate-950">Criar conta grátis</a>
+        </div>
+    @endif
 </x-guest-layout>

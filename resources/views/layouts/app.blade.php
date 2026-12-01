@@ -51,6 +51,7 @@
 
             <main class="mx-auto {{ $pageWidthClass }} px-4 py-8 sm:px-6 lg:px-8">
                 <x-access-expired-notice />
+                <x-trial-notice />
                 {{ $slot }}
             </main>
         </div>

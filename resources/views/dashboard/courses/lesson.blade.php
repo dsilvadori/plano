@@ -443,6 +443,14 @@
                     @if ($lesson->description && $lesson->description !== 'Aula importada por planilha.')
                         <p class="mt-4 text-sm leading-6 text-slate-300">{{ $lesson->description }}</p>
                     @endif
+                    @if (! $canDownloadMaterial)
+                        <p class="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-xs text-amber-100">
+                            Teste grátis: o download de materiais é liberado após a matrícula.
+                            @if ($course->checkout_url)
+                                <a href="{{ $course->checkout_url }}" target="_blank" rel="noopener noreferrer" class="font-semibold underline">Matricule-se</a>
+                            @endif
+                        </p>
+                    @endif
                     @if ($digitalBookDownloadUrl)
                         <a href="{{ $digitalBookDownloadUrl }}" class="mt-4 inline-flex items-center justify-center rounded-2xl border border-amber-300/30 bg-amber-300/10 px-4 py-2 text-sm font-semibold text-amber-100 transition hover:border-amber-200/50 hover:bg-amber-300/20">
                             Baixar livro digital
@@ -514,7 +522,7 @@
                             <p class="text-sm uppercase tracking-[0.25em] text-amber-300">Assistente da aula</p>
                             <h2 class="mt-2 text-xl font-semibold text-white sm:text-2xl">Estude este conteúdo com IA</h2>
                         </div>
-                        @if ($summaryBlocks !== [])
+                        @if ($summaryBlocks !== [] && $canDownloadMaterial)
                             <a href="{{ route('courses.lessons.summary.pdf', [$course->slug, $lesson]) }}" class="inline-flex items-center justify-center rounded-2xl border border-amber-300/30 bg-amber-300/10 px-4 py-2 text-sm font-semibold text-amber-100 transition hover:border-amber-200/50 hover:bg-amber-300/20">
                                 Baixar resumo em PDF
                             </a>

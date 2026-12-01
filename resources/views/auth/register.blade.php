@@ -1,12 +1,25 @@
 <x-guest-layout>
     <div class="mb-6">
-        <p class="text-sm uppercase tracking-[0.25em] text-amber-300">Criar acesso</p>
-        <h1 class="mt-3 text-2xl font-semibold text-white">Cadastre-se para começar seu ciclo.</h1>
-        <p class="mt-2 text-sm text-slate-300">Preencha seus dados para entrar na Plataforma Vencendo Concursos.</p>
+        <p class="text-sm uppercase tracking-[0.25em] text-amber-300">Teste grátis por {{ \App\Models\CourseTrial::DURATION_DAYS }} dias</p>
+        <h1 class="mt-3 text-2xl font-semibold text-white">Crie sua conta e experimente um curso.</h1>
+        @if ($trialCourse)
+            <p class="mt-2 text-sm text-slate-300">Ao criar a conta, você começa o teste grátis de <strong class="text-white">{{ $trialCourse->name }}</strong> na hora.</p>
+        @else
+            <p class="mt-2 text-sm text-slate-300">Depois do cadastro, escolha um curso no catálogo e toque em <strong class="text-white">Testar grátis</strong>.</p>
+        @endif
+        <ul class="mt-4 space-y-1 text-xs text-slate-400">
+            <li>• Aulas, plano de estudos e banco de questões do curso liberados por {{ \App\Models\CourseTrial::DURATION_DAYS }} dias.</li>
+            <li>• Download de materiais (PDFs e resumos) só após a matrícula.</li>
+            <li>• Um teste por CPF, sem cartão de crédito.</li>
+        </ul>
     </div>
 
     <form method="POST" action="{{ route('register') }}">
         @csrf
+
+        @if ($trialCourse)
+            <input type="hidden" name="curso" value="{{ $trialCourse->slug }}">
+        @endif
 
         <div>
             <x-input-label for="name" :value="'Nome'" />
@@ -19,6 +32,15 @@
             <x-text-input id="email" class="block mt-1 w-full" type="email" name="email" :value="old('email')" required autocomplete="username" />
             <x-input-error :messages="$errors->get('email')" class="mt-2" />
         </div>
+
+        @if ($trialCourse)
+            <div class="mt-4">
+                <x-input-label for="cpf" :value="'CPF'" />
+                <x-cpf-input id="cpf" class="mt-1 w-full" :value="old('cpf')" required />
+                <p class="mt-1 text-xs text-slate-500">Usado só para liberar um teste grátis por pessoa.</p>
+                <x-input-error :messages="$errors->get('cpf')" class="mt-2" />
+            </div>
+        @endif
 
         <div class="mt-4">
             <x-input-label for="password" :value="'Senha'" />
@@ -47,7 +69,7 @@
             </a>
 
             <x-primary-button class="ms-4">
-                Criar conta
+                {{ $trialCourse ? 'Criar conta e começar teste' : 'Criar conta' }}
             </x-primary-button>
         </div>
     </form>
