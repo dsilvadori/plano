@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Course;
 use App\Models\User;
 use App\Services\CourseTrialStarter;
+use App\Support\Cpf;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,35 +42,40 @@ class RegisteredUserController extends Controller
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
             'curso' => ['nullable', 'string', 'max:255'],
-            // CPF só é pedido quando o cadastro já começa um teste grátis.
-            'cpf' => $trialCourse
-                ? ['required', 'string', 'max:20', function (string $attribute, mixed $value, \Closure $fail) use ($starter) {
-                    if ($problem = $starter->cpfProblem(is_string($value) ? $value : null)) {
-                        $fail($problem);
-                    }
-                }]
-                : ['exclude'],
-        ], ['cpf.required' => 'Informe seu CPF para começar o teste grátis.']);
+            // CPF obrigatório no cadastro: garante um teste grátis por pessoa.
+            'cpf' => ['required', 'string', 'max:20', function (string $attribute, mixed $value, \Closure $fail) use ($starter) {
+                if ($problem = $starter->cpfAccountProblem(is_string($value) ? $value : null)) {
+                    $fail($problem);
+                }
+            }],
+        ], ['cpf.required' => 'Informe seu CPF.']);
 
         $user = User::create([
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
             'role' => 'student',
+            'cpf' => Cpf::normalize($request->string('cpf')->value()),
         ]);
 
         event(new Registered($user));
 
         Auth::login($user);
 
-        if ($trialCourse && $starter->start($user, $trialCourse, $request->string('cpf')->value())) {
-            return redirect()
-                ->route('courses.show', $trialCourse->slug)
-                ->with('trial_started', true);
+        if (! $trialCourse) {
+            return redirect(route('dashboard', absolute: false))
+                ->with('trial_welcome', true);
         }
 
-        return redirect(route('dashboard', absolute: false))
-            ->with('trial_welcome', true);
+        if (! $starter->start($user, $trialCourse)) {
+            // CPF que já fez o teste em outra conta (apagada): a conta é criada, sem teste.
+            return redirect(route('dashboard', absolute: false))
+                ->with('trial_error', $starter->blockReason($user, $trialCourse) ?? 'Não foi possível iniciar o teste grátis.');
+        }
+
+        return redirect()
+            ->route('courses.show', $trialCourse->slug)
+            ->with('trial_started', true);
     }
 
     protected function trialCourse(mixed $slug): ?Course

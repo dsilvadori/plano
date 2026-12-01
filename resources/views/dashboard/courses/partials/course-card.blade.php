@@ -5,6 +5,10 @@
     $ownedBadge = $ownedBadge ?? false;
     $progressPercentage = (int) ($progress['percentage'] ?? 0);
     $thumbnail = $course->thumbnail_display_url;
+    $viewer = auth()->user();
+    // Conferido uma vez por página (a regra da conta vale para todos os cartões).
+    $accountCanTrial = $viewer && once(fn () => app(\App\Services\CourseTrialStarter::class)->canStart($viewer));
+    $offerTrial = ! $hasAccess && $accountCanTrial && $course->allows_trial && $course->is_active && $course->status === 'published';
 @endphp
 
 <article class="card-subtle flex h-full flex-col overflow-hidden p-0">
@@ -74,6 +78,19 @@
                         </a>
                     @endif
                 </div>
+            @elseif ($offerTrial)
+                @if ($viewer->cpf)
+                    <form method="POST" action="{{ route('courses.trial.store', $course->slug) }}">
+                        @csrf
+                        <button type="submit" class="inline-flex w-full justify-center rounded-2xl bg-amber-300 px-4 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-amber-400/20" data-trial-button>
+                            Testar {{ \App\Models\CourseTrial::DURATION_DAYS }} dias grátis
+                        </button>
+                    </form>
+                @else
+                    <a href="{{ route('courses.show', $course->slug) }}#teste-gratis" class="inline-flex w-full justify-center rounded-2xl bg-amber-300 px-4 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-amber-400/20" data-trial-button>
+                        Testar {{ \App\Models\CourseTrial::DURATION_DAYS }} dias grátis
+                    </a>
+                @endif
             @elseif ($course->checkout_url)
                 <a href="{{ $course->checkout_url }}" target="_blank" rel="noopener noreferrer" class="inline-flex w-full justify-center rounded-2xl border border-amber-400/20 bg-amber-400/10 px-4 py-3 text-sm font-semibold text-amber-200">
                     Comprar acesso

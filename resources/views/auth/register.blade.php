@@ -5,7 +5,7 @@
         @if ($trialCourse)
             <p class="mt-2 text-sm text-slate-300">Ao criar a conta, você começa o teste grátis de <strong class="text-white">{{ $trialCourse->name }}</strong> na hora.</p>
         @else
-            <p class="mt-2 text-sm text-slate-300">Depois do cadastro, escolha um curso no catálogo e toque em <strong class="text-white">Testar grátis</strong>.</p>
+            <p class="mt-2 text-sm text-slate-300">Depois do cadastro, escolha um curso e toque em <strong class="text-white">Testar {{ \App\Models\CourseTrial::DURATION_DAYS }} dias grátis</strong>.</p>
         @endif
         <ul class="mt-4 space-y-1 text-xs text-slate-400">
             <li>• Aulas, plano de estudos e banco de questões do curso liberados por {{ \App\Models\CourseTrial::DURATION_DAYS }} dias.</li>
@@ -33,14 +33,12 @@
             <x-input-error :messages="$errors->get('email')" class="mt-2" />
         </div>
 
-        @if ($trialCourse)
-            <div class="mt-4">
-                <x-input-label for="cpf" :value="'CPF'" />
-                <x-cpf-input id="cpf" class="mt-1 w-full" :value="old('cpf')" required />
-                <p class="mt-1 text-xs text-slate-500">Usado só para liberar um teste grátis por pessoa.</p>
-                <x-input-error :messages="$errors->get('cpf')" class="mt-2" />
-            </div>
-        @endif
+        <div class="mt-4">
+            <x-input-label for="cpf" :value="'CPF'" />
+            <x-cpf-input id="cpf" class="mt-1 w-full" :value="old('cpf')" required />
+            <p class="mt-1 text-xs text-slate-500">Usado só para liberar um teste grátis por pessoa.</p>
+            <x-input-error :messages="$errors->get('cpf')" class="mt-2" />
+        </div>
 
         <div class="mt-4">
             <x-input-label for="password" :value="'Senha'" />
