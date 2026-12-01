@@ -35,12 +35,15 @@ class QuestionBankController extends Controller
 
         abort_unless($user->canAccessStudentArea(), 403);
 
+        $showExamBoard = (bool) config('questions.show_exam_board');
+
         $filters = [
             'q' => Str::of((string) $request->query('q', ''))->squish()->substr(0, 100)->value(),
             'materia' => $this->stringFilter($request, 'materia'),
             'assunto' => $this->stringFilter($request, 'assunto'),
             'curso' => $this->stringFilter($request, 'curso'),
-            'banca' => $this->stringFilter($request, 'banca'),
+            // Banca oculta (config questions.show_exam_board): ignora o filtro vindo da URL.
+            'banca' => $showExamBoard ? $this->stringFilter($request, 'banca') : '',
             'concurso' => $this->stringFilter($request, 'concurso'),
             'situacao' => array_key_exists((string) $request->query('situacao'), QuestionBankCatalog::STATUSES)
                 ? (string) $request->query('situacao')
@@ -81,6 +84,7 @@ class QuestionBankController extends Controller
             ->filter(fn ($value) => filled($value));
 
         return view('dashboard.questions.index', [
+            'showExamBoard' => $showExamBoard,
             'entries' => $paginator,
             'filters' => $filters,
             'activeFilters' => $activeFilters,

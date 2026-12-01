@@ -6,9 +6,18 @@
                 <h1 class="mt-2 text-3xl font-semibold text-white">Escolha o próximo curso para avançar.</h1>
                 <p class="mt-3 max-w-2xl text-sm text-slate-300">Veja seus cursos liberados, descubra novas turmas e continue estudando com o plano, as aulas e os materiais no mesmo lugar.</p>
             </div>
-            <a href="{{ route('courses.mine') }}" class="rounded-2xl border border-sky-400/20 bg-sky-400/10 px-5 py-3 text-sm font-semibold text-sky-100">
-                Meus cursos
-            </a>
+            <div class="flex w-full flex-col gap-3 lg:w-[28rem] lg:shrink-0" data-dashboard-search>
+                <p class="text-xs font-semibold uppercase tracking-[0.2em] text-sky-200">O que você quer estudar hoje?</p>
+                @include('dashboard.courses.partials.search-form', [
+                    'searchInputId' => 'course-search-dashboard',
+                    'size' => 'lg',
+                    'showButton' => true,
+                    'placeholder' => 'Busque um curso ou uma aula',
+                ])
+                <a href="{{ route('courses.mine') }}" class="self-start rounded-2xl border border-sky-400/20 bg-sky-400/10 px-5 py-2.5 text-sm font-semibold text-sky-100 lg:self-end">
+                    Meus cursos
+                </a>
+            </div>
         </div>
     </x-slot>
 

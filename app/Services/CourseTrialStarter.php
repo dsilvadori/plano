@@ -13,19 +13,25 @@ class CourseTrialStarter
     public const CPF_USED_MESSAGE = 'Este CPF já usou o teste grátis. Cada CPF pode testar um curso uma única vez.';
 
     /**
-     * Motivo pelo qual o usuário não pode iniciar o teste neste curso, ou null se pode.
+     * Motivo pelo qual o usuário não pode iniciar o teste grátis, ou null se pode.
+     * Sem $course, confere só a conta (usado nos cartões do catálogo, uma vez por página).
      */
-    public function blockReason(User $user, Course $course): ?string
+    public function blockReason(User $user, ?Course $course = null): ?string
     {
         if (! $user->isStudent()) {
             return 'O teste grátis é exclusivo para contas de aluno.';
         }
 
-        if (! $course->is_active || $course->status !== 'published' || ! $course->allows_trial) {
+        // Quem já comprou algum curso não entra no teste (nem precisa informar CPF).
+        if ($user->availableCoursesQuery(includeTrial: false)->exists()) {
+            return 'O teste grátis é para quem ainda não tem curso. Para incluir este curso, faça a matrícula.';
+        }
+
+        if ($course && (! $course->is_active || $course->status !== 'published' || ! $course->allows_trial)) {
             return 'Este curso não está disponível para teste grátis.';
         }
 
-        if ($user->hasPaidAccessToCourse($course)) {
+        if ($course && $user->hasPaidAccessToCourse($course)) {
             return 'Você já tem acesso a este curso.';
         }
 
@@ -45,6 +51,22 @@ class CourseTrialStarter
      */
     public function cpfProblem(?string $cpf, ?User $user = null): ?string
     {
+        if ($problem = $this->cpfAccountProblem($cpf, $user)) {
+            return $problem;
+        }
+
+        if ($this->cpfAlreadyUsed(Cpf::normalize($cpf))) {
+            return self::CPF_USED_MESSAGE;
+        }
+
+        return null;
+    }
+
+    /**
+     * Problema para salvar o CPF na conta (inválido ou já em outra conta), sem olhar o teste.
+     */
+    public function cpfAccountProblem(?string $cpf, ?User $user = null): ?string
+    {
         if (! Cpf::isValid($cpf)) {
             return 'Informe um CPF válido.';
         }
@@ -60,10 +82,6 @@ class CourseTrialStarter
             return 'Este CPF já está cadastrado em outra conta. Entre com ela ou fale com o suporte.';
         }
 
-        if ($this->cpfAlreadyUsed($cpf)) {
-            return self::CPF_USED_MESSAGE;
-        }
-
         return null;
     }
 
@@ -72,14 +90,14 @@ class CourseTrialStarter
         return CourseTrial::query()->where('cpf', Cpf::normalize($cpf))->exists();
     }
 
-    public function canStart(User $user, Course $course): bool
+    public function canStart(User $user, ?Course $course = null): bool
     {
         return $this->blockReason($user, $course) === null;
     }
 
     /**
-     * Inicia o teste. Usa o CPF já salvo na conta ou o informado (que passa a ficar
-     * salvo na conta). Retorna null quando não é permitido (veja blockReason e cpfProblem).
+     * Inicia o teste grátis do curso. Usa o CPF já salvo na conta ou o informado (que passa
+     * a ficar salvo na conta). Retorna null quando não é permitido (veja blockReason e cpfProblem).
      */
     public function start(User $user, Course $course, ?string $cpf = null): ?CourseTrial
     {

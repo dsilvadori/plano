@@ -71,7 +71,7 @@
     @endif
 
     @unless ($hasAccess)
-        <section class="mb-6 rounded-3xl border border-amber-400/20 bg-amber-400/10 p-6">
+        <section id="teste-gratis" class="mb-6 scroll-mt-6 rounded-3xl border border-amber-400/20 bg-amber-400/10 p-6">
             @if ($canStartTrial)
                 <p class="text-sm uppercase tracking-[0.25em] text-amber-300">Teste grátis</p>
                 <h2 class="mt-2 text-2xl font-semibold text-white">Experimente este curso por {{ \App\Models\CourseTrial::DURATION_DAYS }} dias, sem pagar nada.</h2>
@@ -88,14 +88,9 @@
                             </div>
                         @endif
                         <button type="submit" class="inline-flex rounded-2xl bg-amber-300 px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-amber-400/20">
-                            Testar grátis por {{ \App\Models\CourseTrial::DURATION_DAYS }} dias
+                            Testar {{ \App\Models\CourseTrial::DURATION_DAYS }} dias grátis
                         </button>
                     </form>
-                    @if ($course->checkout_url)
-                        <a href="{{ $course->checkout_url }}" target="_blank" rel="noopener noreferrer" class="inline-flex rounded-2xl border border-amber-300/30 bg-amber-300/10 px-5 py-3 text-sm font-semibold text-amber-100">
-                            Comprar acesso
-                        </a>
-                    @endif
                 </div>
                 <x-input-error :messages="$errors->get('cpf')" class="mt-3" />
             @else

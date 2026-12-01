@@ -6,7 +6,7 @@
         'materia' => 'Matéria',
         'assunto' => 'Assunto',
         'curso' => 'Curso',
-        'banca' => 'Banca',
+        ...($showExamBoard ? ['banca' => 'Banca'] : []),
         'concurso' => 'Concurso',
         'situacao' => 'Situação',
     ];
@@ -26,7 +26,7 @@
         <div class="hero-panel">
             <p class="text-sm uppercase tracking-[0.25em] text-amber-300">Banco de questões</p>
             <h1 class="mt-2 text-3xl font-semibold text-white">Encontre o caderno certo e pratique.</h1>
-            <p class="mt-3 max-w-2xl text-sm text-slate-300">Filtre por matéria, assunto, curso, banca ou pelo que você ainda não resolveu.</p>
+            <p class="mt-3 max-w-2xl text-sm text-slate-300">Filtre por matéria, assunto, curso{{ $showExamBoard ? ', banca' : '' }} ou pelo que você ainda não resolveu.</p>
 
             <dl class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div class="rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
@@ -95,7 +95,7 @@
 
         <details class="mt-4 group" @if ($activeFilters->except(['q', 'materia'])->isNotEmpty()) open @endif>
             <summary class="cursor-pointer select-none text-sm font-semibold text-sky-200 hover:text-sky-100">Mais filtros</summary>
-            <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div @class(['mt-3 grid gap-3 sm:grid-cols-2', 'lg:grid-cols-5' => $showExamBoard, 'lg:grid-cols-4' => ! $showExamBoard])>
                 <div>
                     <label for="filter-assunto" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Assunto</label>
                     <select id="filter-assunto" name="assunto" class="{{ $selectClass }}" data-auto-submit>
@@ -114,6 +114,7 @@
                         @endforeach
                     </select>
                 </div>
+                @if ($showExamBoard)
                 <div>
                     <label for="filter-banca" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Banca</label>
                     <select id="filter-banca" name="banca" class="{{ $selectClass }}" data-auto-submit>
@@ -123,6 +124,7 @@
                         @endforeach
                     </select>
                 </div>
+                @endif
                 <div>
                     <label for="filter-concurso" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Concurso</label>
                     <select id="filter-concurso" name="concurso" class="{{ $selectClass }}" data-auto-submit>
@@ -173,7 +175,7 @@
                     @foreach ($entry['subjects']->take(2) as $subject)
                         <span class="rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1 text-xs font-semibold text-amber-100">{{ $subject }}</span>
                     @endforeach
-                    @if ($bank->exam_board)
+                    @if ($showExamBoard && $bank->exam_board)
                         <span class="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold uppercase text-slate-200">{{ $bank->exam_board }}</span>
                     @endif
                     @if ($entry['status'] === 'concluidos')
