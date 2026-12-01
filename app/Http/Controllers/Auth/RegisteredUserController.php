@@ -7,6 +7,7 @@ use App\Models\Course;
 use App\Models\User;
 use App\Services\CourseTrialStarter;
 use App\Support\Cpf;
+use App\Support\Phone;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -48,7 +49,15 @@ class RegisteredUserController extends Controller
                     $fail($problem);
                 }
             }],
-        ], ['cpf.required' => 'Informe seu CPF.']);
+            'phone' => ['required', 'string', 'max:20', function (string $attribute, mixed $value, \Closure $fail) {
+                if (! Phone::isValid(is_string($value) ? $value : null)) {
+                    $fail('Informe um telefone válido com DDD, ex.: (11) 98765-4321 ou (11) 3456-7890.');
+                }
+            }],
+        ], [
+            'cpf.required' => 'Informe seu CPF.',
+            'phone.required' => 'Informe seu telefone/WhatsApp.',
+        ]);
 
         $user = User::create([
             'name' => $request->name,
@@ -56,6 +65,7 @@ class RegisteredUserController extends Controller
             'password' => Hash::make($request->password),
             'role' => 'student',
             'cpf' => Cpf::normalize($request->string('cpf')->value()),
+            'phone' => Phone::normalize($request->string('phone')->value()),
         ]);
 
         event(new Registered($user));

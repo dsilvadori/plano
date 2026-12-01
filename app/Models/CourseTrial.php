@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CourseTrial extends Model
 {
@@ -37,6 +38,11 @@ class CourseTrial extends Model
         return $this->belongsTo(Course::class);
     }
 
+    public function usages(): HasMany
+    {
+        return $this->hasMany(CourseTrialUsage::class);
+    }
+
     public function isActive(): bool
     {
         return $this->expires_at->isFuture();
@@ -54,6 +60,18 @@ class CourseTrial extends Model
         }
 
         return max(1, (int) ceil(now()->diffInHours($this->expires_at) / 24));
+    }
+
+    /**
+     * O aluno comprou (ou recebeu acesso pago a) o curso que testou.
+     */
+    public function hasConverted(): bool
+    {
+        if (! $this->user || ! $this->course) {
+            return false;
+        }
+
+        return $this->user->hasPaidAccessToCourse($this->course);
     }
 
     public function scopeActive(Builder $query): Builder

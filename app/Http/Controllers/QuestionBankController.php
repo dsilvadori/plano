@@ -10,6 +10,7 @@ use App\Models\QuestionAttempt;
 use App\Models\QuestionBank;
 use App\Models\StudyPlan;
 use App\Services\QuestionBankCatalog;
+use App\Services\TrialUsageLimiter;
 use App\Support\QuestionTaxonomy;
 use App\Support\QuestionTextRenderer;
 use Illuminate\Contracts\View\View;
@@ -172,7 +173,11 @@ class QuestionBankController extends Controller
                 ->first();
         }
 
+        $trialLimiter = app(TrialUsageLimiter::class);
+        $limitedTrial = $trialLimiter->questionTrial($user);
+
         return view('dashboard.questions.show', [
+            'trialQuestionsLeft' => $limitedTrial ? $trialLimiter->questionsLeftToday($limitedTrial) : null,
             'bank' => $questionBank,
             'questions' => $questions,
             'returnPlan' => $returnPlan,
@@ -184,7 +189,7 @@ class QuestionBankController extends Controller
         ]);
     }
 
-    public function answer(Request $request, Question $question): RedirectResponse|JsonResponse
+    public function answer(Request $request, Question $question, TrialUsageLimiter $trialLimiter): RedirectResponse|JsonResponse
     {
         $user = $request->user();
 
@@ -200,6 +205,17 @@ class QuestionBankController extends Controller
         ]);
 
         $option = $question->options()->whereKey($data['question_option_id'])->firstOrFail();
+
+        // Teste grátis: limite diário de questões novas (refazer uma já respondida é livre).
+        if (! $trialLimiter->allowQuestion($user, $question)) {
+            $message = $trialLimiter->questionLimitMessage();
+
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $message, 'trial_limit' => true], 429);
+            }
+
+            return redirect()->back()->with('trial_error', $message);
+        }
 
         QuestionAttempt::query()->create([
             'user_id' => $user->id,

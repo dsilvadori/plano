@@ -23,6 +23,7 @@ class RegistrationTest extends TestCase
             'email' => 'test@example.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'phone' => '(11) 98765-4321',
             'cpf' => '529.982.247-25',
         ]);
 

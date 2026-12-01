@@ -7,7 +7,9 @@ use App\Models\StudentCourse;
 use App\Models\User;
 use App\Rules\Cpf;
 use App\Support\Cpf as CpfHelper;
+use App\Support\Phone;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Utilities\Get;
@@ -22,7 +24,30 @@ class UserForm
             ->components([
                 TextInput::make('name')->label('Nome')->required(),
                 TextInput::make('email')->label('E-mail')->email()->required()->unique(ignoreRecord: true),
-                TextInput::make('phone')->label('Telefone'),
+                TextInput::make('phone')
+                    ->label('Telefone/WhatsApp')
+                    ->helperText(fn (?User $record): ?string => Phone::whatsappUrl($record?->phone) ? 'Abrir conversa: '.Phone::whatsappUrl($record->phone) : null),
+                Placeholder::make('trial_info')
+                    ->label('Teste grátis')
+                    ->visible(fn (?User $record): bool => (bool) $record?->courseTrial)
+                    ->content(function (?User $record): string {
+                        $trial = $record?->courseTrial;
+
+                        if (! $trial) {
+                            return '';
+                        }
+
+                        $tz = 'America/Sao_Paulo';
+                        $status = $trial->isActive() ? 'Em andamento ('.$trial->daysLeft().' dia(s) restantes)' : 'Encerrado';
+
+                        return sprintf(
+                            '%s · Curso: %s · De %s até %s',
+                            $status,
+                            $trial->course?->name ?? 'curso removido',
+                            $trial->started_at->timezone($tz)->format('d/m/Y H:i'),
+                            $trial->expires_at->timezone($tz)->format('d/m/Y H:i'),
+                        );
+                    }),
                 TextInput::make('cpf')
                     ->label('CPF')
                     ->mask('999.999.999-99')

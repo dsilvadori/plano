@@ -41,6 +41,13 @@
         </div>
 
         <div class="mt-4">
+            <x-input-label for="phone" :value="'Telefone/WhatsApp'" />
+            <x-phone-input id="phone" class="mt-1 w-full" :value="old('phone')" required />
+            <p class="mt-1 text-xs text-slate-500">Para avisos do seu teste e da sua matrícula.</p>
+            <x-input-error :messages="$errors->get('phone')" class="mt-2" />
+        </div>
+
+        <div class="mt-4">
             <x-input-label for="password" :value="'Senha'" />
 
             <x-text-input id="password" class="block mt-1 w-full"
