@@ -22,6 +22,7 @@ use App\Services\LessonSummaryPdfGenerator;
 use App\Services\PandaAiResourceActivator;
 use App\Services\PandaTutorActivator;
 use App\Services\PandaVideoClient;
+use App\Services\TrialUsageLimiter;
 use App\Support\LessonTitleNormalizer;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -223,6 +224,9 @@ class CourseCatalogController extends Controller
         $course->setAttribute('modules_count', $modules->count());
         $course->setAttribute('lessons_count', $this->cachedPublishedLessonsCountForCourse($course));
 
+        $trialLimiter = app(TrialUsageLimiter::class);
+        $limitedTrial = $trialLimiter->lessonTrial($user, $course);
+
         return view('dashboard.courses.show', [
             'course' => $course,
             'hasAccess' => $hasAccess,
@@ -233,6 +237,7 @@ class CourseCatalogController extends Controller
             'trackEntryLessons' => $hasAccess ? $this->trackEntryLessonsForCourse($course, $user) : collect(),
             'activePlan' => $hasAccess ? $this->activePlanForCourse($user, $course) : null,
             'courseTrial' => $user->courseTrial?->course_id === $course->id ? $user->courseTrial : null,
+            'trialLessonsLeft' => $limitedTrial ? $trialLimiter->lessonsLeftToday($limitedTrial) : null,
             'isTrialAccess' => $hasAccess && $user->isTrialOnlyForCourse($course),
             'canStartTrial' => ! $hasAccess && $trialStarter->canStart($user, $course),
             'trialBlockReason' => $hasAccess ? null : $trialStarter->blockReason($user, $course),
@@ -304,7 +309,7 @@ class CourseCatalogController extends Controller
         ]);
     }
 
-    public function lesson(Course $course, Lesson $lesson, PandaVideoClient $panda, PandaTutorActivator $tutor): View
+    public function lesson(Course $course, Lesson $lesson, PandaVideoClient $panda, PandaTutorActivator $tutor, TrialUsageLimiter $trialLimiter): View|RedirectResponse
     {
         $user = request()->user();
 
@@ -339,6 +344,13 @@ class CourseCatalogController extends Controller
 
         abort_unless($this->userCanAccessCourse($user, $course) || $hasActivePlanLessonAccess, 403);
 
+        // Teste grátis: limite diário de aulas novas (rever aula já aberta é livre).
+        if (! $trialLimiter->allowLesson($user, $course, $lesson)) {
+            return redirect()
+                ->route('courses.show', $course->slug)
+                ->with('trial_error', $trialLimiter->lessonLimitMessage());
+        }
+
         $lesson->load(['course', 'module', 'video']);
 
         $this->ensureLessonAiArtifactsAreCached($lesson, $panda);
@@ -367,6 +379,7 @@ class CourseCatalogController extends Controller
         $currentIndex = $orderedLessons->search(fn (Lesson $orderedLesson) => $orderedLesson->is($lesson));
 
         $planLessonContext = $this->planLessonContextForLesson($user, $course, $lesson);
+        $limitedTrial = $trialLimiter->lessonTrial($user, $course);
         $canDownloadMaterial = $user->canDownloadCourseMaterial($course);
 
         return view('dashboard.courses.lesson', [
@@ -390,6 +403,7 @@ class CourseCatalogController extends Controller
             'lessonPdfEmbedUrl' => $this->lessonPdfEmbedUrl($course, $lesson, $canDownloadMaterial),
             'canDownloadMaterial' => $canDownloadMaterial,
             'courseTrial' => $canDownloadMaterial ? null : $user->courseTrial,
+            'trialLessonsLeft' => $limitedTrial ? $trialLimiter->lessonsLeftToday($limitedTrial) : null,
         ]);
     }
 
@@ -1064,6 +1078,8 @@ class CourseCatalogController extends Controller
         abort_unless($lesson->status !== 'archived' || $hasActivePlanLessonAccess, 404);
         abort_unless($this->lessonBelongsToCourse($lesson, $course) || $hasActivePlanLessonAccess, 404);
         abort_unless($this->userCanAccessCourse($user, $course) || $hasActivePlanLessonAccess, 403);
+        // No teste grátis, o PDF só abre para aula já liberada pelo limite diário.
+        abort_unless(app(TrialUsageLimiter::class)->lessonUnlocked($user, $course, $lesson), 403);
     }
 
     protected function lessonPdfEmbedUrl(Course $course, Lesson $lesson, bool $canDownloadMaterial = true): ?string

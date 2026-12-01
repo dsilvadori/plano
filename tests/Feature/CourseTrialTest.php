@@ -2,13 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\CourseTrials\CourseTrialResource;
+use App\Filament\Resources\CourseTrials\Pages\ListCourseTrials;
 use App\Filament\Resources\Users\Pages\EditUser;
+use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\Course;
 use App\Models\CourseModule;
 use App\Models\CourseTrial;
 use App\Models\Lesson;
 use App\Models\User;
 use App\Support\Cpf;
+use App\Support\Phone;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -56,6 +60,7 @@ class CourseTrialTest extends TestCase
             'email' => 'nova@example.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'phone' => '(11) 98765-4321',
             'curso' => $course->slug,
             'cpf' => '529.982.247-25',
         ])->assertRedirect(route('courses.show', $course->slug));
@@ -81,6 +86,7 @@ class CourseTrialTest extends TestCase
             'email' => 'semcpf@example.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'phone' => '(11) 98765-4321',
         ])->assertSessionHasErrors(['cpf' => 'Informe seu CPF.']);
         $this->assertNull(User::findByEmail('semcpf@example.com'));
 
@@ -89,6 +95,7 @@ class CourseTrialTest extends TestCase
             'email' => 'semcurso@example.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'phone' => '(11) 98765-4321',
             'cpf' => '111.444.777-35',
         ])->assertRedirect(route('dashboard', absolute: false));
 
@@ -157,6 +164,7 @@ class CourseTrialTest extends TestCase
             'email' => 'devolta@example.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'phone' => '(11) 98765-4321',
             'curso' => $course->slug,
             'cpf' => '529.982.247-25',
         ])->assertRedirect(route('dashboard', absolute: false))
@@ -335,6 +343,7 @@ class CourseTrialTest extends TestCase
             'email' => 'semcpf@example.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'phone' => '(11) 98765-4321',
             'curso' => $course->slug,
             'cpf' => '111.111.111-11',
         ])->assertSessionHasErrors('cpf');
@@ -360,6 +369,7 @@ class CourseTrialTest extends TestCase
             'email' => 'segunda@example.com',
             'password' => 'password',
             'password_confirmation' => 'password',
+            'phone' => '(11) 98765-4321',
             'curso' => $other->slug,
             'cpf' => '52998224725',
         ])->assertSessionHasErrors('cpf');
@@ -471,5 +481,134 @@ class CourseTrialTest extends TestCase
 
         $this->assertNull($buyer->fresh()->cpf);
         $this->assertFalse($buyer->fresh()->hasUsedTrial());
+    }
+
+    public function test_phone_validator_accepts_mobile_and_landline_with_ddd(): void
+    {
+        $this->assertTrue(Phone::isValid('(11) 98765-4321'));
+        $this->assertTrue(Phone::isValid('5511987654321'));
+        $this->assertTrue(Phone::isValid('+55 (35) 98874-4192'));
+        $this->assertTrue(Phone::isValid('(11) 3456-7890'));
+        $this->assertTrue(Phone::isValid('551134567890'));
+        $this->assertFalse(Phone::isValid('(11) 8765-43210'));
+        $this->assertFalse(Phone::isValid('(11) 1234-5678'));
+        $this->assertFalse(Phone::isValid('(01) 98765-4321'));
+        $this->assertFalse(Phone::isValid('(11) 99999-9999'));
+        $this->assertFalse(Phone::isValid('(11) 2222-2222'));
+        $this->assertFalse(Phone::isValid('98765-4321'));
+        $this->assertFalse(Phone::isValid(null));
+        $this->assertSame('11987654321', Phone::normalize('+55 (11) 98765-4321'));
+        $this->assertSame('(11) 98765-4321', Phone::format('11987654321'));
+        $this->assertSame('(11) 3456-7890', Phone::format('1134567890'));
+        $this->assertSame('https://wa.me/5511987654321', Phone::whatsappUrl('5511987654321'));
+        $this->assertSame('https://wa.me/551134567890', Phone::whatsappUrl('1134567890'));
+    }
+
+    public function test_registration_requires_phone_and_accepts_landline(): void
+    {
+        $payload = [
+            'name' => 'Aluna Zap',
+            'email' => 'zap@example.com',
+            'password' => 'password',
+            'password_confirmation' => 'password',
+            'cpf' => '529.982.247-25',
+        ];
+
+        $this->get(route('register'))->assertSee('name="phone"', false);
+
+        $this->post(route('register'), $payload)
+            ->assertSessionHasErrors(['phone' => 'Informe seu telefone/WhatsApp.']);
+
+        $this->post(route('register'), $payload + ['phone' => '(11) 1234-5678'])
+            ->assertSessionHasErrors('phone');
+        $this->assertNull(User::findByEmail('zap@example.com'));
+
+        $this->post(route('register'), $payload + ['phone' => '(11) 3456-7890'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('1134567890', User::findByEmail('zap@example.com')->phone);
+    }
+
+    public function test_admin_sees_and_filters_trial_students(): void
+    {
+        [$course] = $this->courseWithPdfLesson();
+        $this->actingAs(User::factory()->admin()->create());
+
+        $active = User::factory()->create(['role' => 'student', 'phone' => '11987654321']);
+        $active->courseTrial()->create(['course_id' => $course->id, 'cpf' => '52998224725', 'started_at' => now(), 'expires_at' => now()->addDays(7)]);
+        $expired = User::factory()->create(['role' => 'student']);
+        $expired->courseTrial()->create(['course_id' => $course->id, 'cpf' => '11144477735', 'started_at' => now()->subDays(9), 'expires_at' => now()->subDays(2)]);
+        $buyer = User::factory()->create(['role' => 'student']);
+
+        Livewire::test(ListUsers::class)
+            ->assertCanSeeTableRecords([$active, $expired, $buyer])
+            ->assertTableColumnStateSet('trial_status', 'Em teste · 7 dia(s)', $active)
+            ->assertTableColumnStateSet('trial_status', 'Teste encerrado', $expired)
+            ->assertTableColumnFormattedStateSet('phone', '(11) 98765-4321', $active)
+            ->filterTable('trial', 'active')
+            ->assertCanSeeTableRecords([$active])
+            ->assertCanNotSeeTableRecords([$expired, $buyer])
+            ->filterTable('trial', 'expired')
+            ->assertCanSeeTableRecords([$expired])
+            ->assertCanNotSeeTableRecords([$active, $buyer])
+            ->filterTable('trial', 'none')
+            ->assertCanSeeTableRecords([$buyer])
+            ->assertCanNotSeeTableRecords([$active, $expired]);
+
+        Livewire::test(EditUser::class, ['record' => $active->getRouteKey()])
+            ->assertSee('Em andamento')
+            ->assertSee($course->name)
+            ->assertSee('https://wa.me/5511987654321');
+    }
+
+    public function test_admin_trial_area_lists_only_trial_students_with_status(): void
+    {
+        [$course] = $this->courseWithPdfLesson();
+        $otherCourse = Course::factory()->create(['status' => 'published', 'name' => 'Outro Curso']);
+        $admin = User::factory()->admin()->create();
+
+        $active = User::factory()->create(['role' => 'student', 'name' => 'Aluna Ativa', 'phone' => '11987654321']);
+        $activeTrial = $active->courseTrial()->create(['course_id' => $course->id, 'cpf' => '52998224725', 'started_at' => now(), 'expires_at' => now()->addDays(7)]);
+
+        $expired = User::factory()->create(['role' => 'student', 'name' => 'Aluno Encerrado', 'phone' => null]);
+        $expiredTrial = $expired->courseTrial()->create(['course_id' => $otherCourse->id, 'cpf' => '11144477735', 'started_at' => now()->subDays(9), 'expires_at' => now()->subDays(2)]);
+
+        $converted = User::factory()->create(['role' => 'student', 'name' => 'Aluna Comprou']);
+        $convertedTrial = $converted->courseTrial()->create(['course_id' => $course->id, 'cpf' => '12345678909', 'started_at' => now()->subDays(3), 'expires_at' => now()->addDays(4)]);
+        $converted->courses()->attach($course->id, ['source' => 'tutory']);
+
+        User::factory()->create(['role' => 'student', 'name' => 'Sem Teste']);
+
+        $this->actingAs($admin)
+            ->get(CourseTrialResource::getUrl('index'))
+            ->assertOk()
+            ->assertSee('Testes grátis')
+            ->assertSee('3 teste(s) no total')
+            ->assertDontSee('Sem Teste');
+
+        Livewire::test(ListCourseTrials::class)
+            ->assertCanSeeTableRecords([$activeTrial, $expiredTrial, $convertedTrial])
+            ->assertTableColumnStateSet('status', 'Em teste · 7 dia(s)', $activeTrial)
+            ->assertTableColumnStateSet('status', 'Encerrado', $expiredTrial)
+            ->assertTableColumnStateSet('status', 'Comprou', $convertedTrial)
+            ->assertTableActionVisible('whatsapp', $activeTrial)
+            ->assertTableActionHidden('whatsapp', $expiredTrial)
+            ->filterTable('situacao', 'expired')
+            ->assertCanSeeTableRecords([$expiredTrial])
+            ->assertCanNotSeeTableRecords([$activeTrial, $convertedTrial])
+            ->resetTableFilters()
+            ->filterTable('course_id', $otherCourse->id)
+            ->assertCanSeeTableRecords([$expiredTrial])
+            ->assertCanNotSeeTableRecords([$activeTrial])
+            ->resetTableFilters()
+            ->searchTable('Ativa')
+            ->assertCanSeeTableRecords([$activeTrial])
+            ->assertCanNotSeeTableRecords([$expiredTrial]);
+
+        $this->assertSame('2', CourseTrialResource::getNavigationBadge());
+
+        $this->actingAs(User::factory()->create(['role' => 'student']))
+            ->get(CourseTrialResource::getUrl('index'))
+            ->assertForbidden();
     }
 }

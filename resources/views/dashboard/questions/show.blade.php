@@ -19,6 +19,13 @@
         </div>
     </x-slot>
 
+    @isset($trialQuestionsLeft)
+        <p class="mb-4 rounded-2xl border border-sky-400/20 bg-sky-400/10 px-4 py-3 text-sm text-sky-100" data-trial-questions-left>
+            Teste grátis: hoje você ainda pode responder <strong>{{ $trialQuestionsLeft }}</strong> de {{ config('trial.questions_per_day') }} questão(ões) nova(s).
+        </p>
+    @endisset
+    <p class="mb-4 hidden rounded-2xl border border-rose-400/30 bg-rose-400/10 px-4 py-3 text-sm text-rose-100" role="alert" data-trial-question-limit></p>
+
     @php
         $showCounts = [
             'todas' => $stats['total'],
@@ -227,6 +234,20 @@
                                 'X-Requested-With': 'XMLHttpRequest',
                             },
                         });
+
+                        if (response.status === 429) {
+                            // Limite diário do teste grátis: avisa e mantém a questão sem resposta.
+                            const limit = await response.json().catch(() => ({}));
+                            const banner = document.querySelector('[data-trial-question-limit]');
+
+                            if (banner) {
+                                banner.textContent = limit.message || 'Você chegou ao limite de questões do teste grátis por hoje.';
+                                banner.classList.remove('hidden');
+                                banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            }
+
+                            return;
+                        }
 
                         if (! response.ok) {
                             throw new Error('answer-request-failed');

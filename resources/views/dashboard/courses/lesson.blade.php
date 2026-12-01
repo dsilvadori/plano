@@ -446,6 +446,9 @@
                     @if (! $canDownloadMaterial)
                         <p class="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-xs text-amber-100">
                             Teste grátis: o download de materiais é liberado após a matrícula.
+                            @isset($trialLessonsLeft)
+                                Hoje você ainda pode abrir <strong data-trial-lessons-left>{{ $trialLessonsLeft }}</strong> aula(s) nova(s).
+                            @endisset
                             @if ($course->checkout_url)
                                 <a href="{{ $course->checkout_url }}" target="_blank" rel="noopener noreferrer" class="font-semibold underline">Matricule-se</a>
                             @endif

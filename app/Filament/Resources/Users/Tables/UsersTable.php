@@ -3,9 +3,11 @@
 namespace App\Filament\Resources\Users\Tables;
 
 use App\Models\Course;
+use App\Models\User;
 use App\Services\ManualStudentCourseLinker;
 use App\Services\UserImpersonation;
 use App\Support\Cpf;
+use App\Support\Phone;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -15,6 +17,7 @@ use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
 
@@ -23,6 +26,7 @@ class UsersTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query) => $query->with('courseTrial.course'))
             ->columns([
                 TextColumn::make('name')->label('Nome')->searchable()->sortable(),
                 TextColumn::make('email')->label('E-mail')->searchable(),
@@ -40,11 +44,43 @@ class UsersTable
                         'subscriber' => 'Assinante',
                         default => $state,
                     }),
-                TextColumn::make('phone')->label('Telefone')->toggleable(),
+                TextColumn::make('phone')
+                    ->label('Telefone/WhatsApp')
+                    ->formatStateUsing(fn (?string $state): string => Phone::format($state))
+                    ->url(fn (User $record): ?string => Phone::whatsappUrl($record->phone), shouldOpenInNewTab: true)
+                    ->color('success')
+                    ->searchable()
+                    ->toggleable(),
+                TextColumn::make('trial_status')
+                    ->label('Teste grátis')
+                    ->badge()
+                    ->state(fn (User $record): ?string => match (true) {
+                        ! $record->courseTrial => null,
+                        $record->courseTrial->isActive() => 'Em teste · '.$record->courseTrial->daysLeft().' dia(s)',
+                        default => 'Teste encerrado',
+                    })
+                    ->color(fn (User $record): string => $record->courseTrial?->isActive() ? 'info' : 'gray')
+                    ->description(fn (User $record): ?string => $record->courseTrial?->course?->name)
+                    ->toggleable(),
                 TextColumn::make('courses.name')->label('Curso')->badge()->separator(', '),
                 TextColumn::make('last_login_at')->label('Último login')->since()->toggleable(),
             ])
             ->filters([
+                SelectFilter::make('trial')
+                    ->label('Teste grátis')
+                    ->options([
+                        'active' => 'Em teste agora',
+                        'expired' => 'Teste encerrado',
+                        'any' => 'Já fez teste',
+                        'none' => 'Nunca fez teste',
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'active' => $query->whereHas('courseTrial', fn (Builder $q) => $q->where('expires_at', '>', now())),
+                        'expired' => $query->whereHas('courseTrial', fn (Builder $q) => $q->where('expires_at', '<=', now())),
+                        'any' => $query->whereHas('courseTrial'),
+                        'none' => $query->whereDoesntHave('courseTrial'),
+                        default => $query,
+                    }),
                 SelectFilter::make('role')
                     ->options([
                         'admin' => 'Admin',

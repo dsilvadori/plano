@@ -62,6 +62,11 @@
                 {{ $courseTrial->expires_at->timezone('America/Sao_Paulo')->format('d/m/Y \à\s H:i') }}.
                 O download de materiais (livros digitais e resumos em PDF) é liberado após a matrícula.
             </p>
+            @isset($trialLessonsLeft)
+                <p class="mt-3 text-sm font-semibold text-white" data-trial-lessons-left>
+                    Hoje você ainda pode abrir {{ $trialLessonsLeft }} de {{ config('trial.lessons_per_day') }} aula(s) nova(s). As que você já abriu continuam liberadas.
+                </p>
+            @endisset
             @if ($course->checkout_url)
                 <a href="{{ $course->checkout_url }}" target="_blank" rel="noopener noreferrer" class="mt-5 inline-flex rounded-2xl bg-amber-300 px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-amber-400/20">
                     Garantir minha matrícula
