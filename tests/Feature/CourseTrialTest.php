@@ -231,14 +231,9 @@ class CourseTrialTest extends TestCase
         $this->assertFalse($student->fresh()->availableCoursesQuery()->whereKey($second->id)->exists());
     }
 
-    public function test_trial_is_blocked_when_course_disallows_it_or_user_already_has_access(): void
+    public function test_trial_is_blocked_when_user_already_has_access(): void
     {
-        [$course] = $this->courseWithPdfLesson(['allows_trial' => false]);
         $student = User::factory()->create(['role' => 'student']);
-
-        $this->actingAs($student)
-            ->post(route('courses.trial.store', $course->slug), ['cpf' => '52998224725'])
-            ->assertSessionHas('trial_error');
 
         $enrolled = Course::factory()->create(['status' => 'published']);
         $student->courses()->attach($enrolled->id, ['source' => 'manual']);

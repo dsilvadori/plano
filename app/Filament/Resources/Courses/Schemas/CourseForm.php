@@ -119,10 +119,6 @@ class CourseForm
                 Toggle::make('is_featured')
                     ->label('Destaque na home')
                     ->default(false),
-                Toggle::make('allows_trial')
-                    ->label('Permite teste grátis de 7 dias')
-                    ->helperText('Alunos cadastrados sem matrícula podem testar este curso por 7 dias, sem baixar materiais. Cada conta tem direito a um único teste.')
-                    ->default(true),
                 TextInput::make('sort_order')
                     ->label('Ordem no catálogo')
                     ->numeric()

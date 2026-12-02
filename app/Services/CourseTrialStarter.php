@@ -27,7 +27,7 @@ class CourseTrialStarter
             return 'O teste grátis é para quem ainda não tem curso. Para incluir este curso, faça a matrícula.';
         }
 
-        if ($course && (! $course->is_active || $course->status !== 'published' || ! $course->allows_trial)) {
+        if ($course && (! $course->is_active || $course->status !== 'published')) {
             return 'Este curso não está disponível para teste grátis.';
         }
 

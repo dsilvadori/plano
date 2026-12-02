@@ -44,10 +44,32 @@
                     <p class="mt-3 text-xs uppercase tracking-[0.25em] text-amber-300">
                         {{ Auth::user()->isAdmin() ? 'Admin' : 'Aluno' }}
                     </p>
-                    @if ($navTrial?->isActive() && $navTrial->course)
-                        <a href="{{ route('courses.show', $navTrial->course->slug) }}" class="mt-2 inline-flex rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1 text-xs font-semibold text-sky-100">
+                    @if ($navTrial?->isActive())
+                        <a href="{{ route('courses.mine') }}" class="mt-2 inline-flex rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1 text-xs font-semibold text-sky-100">
                             Teste grátis · {{ $navTrial->daysLeft() }} dia(s)
                         </a>
+                    @endif
+                    @php
+                        // Oferta fixa para quem está (ou esteve) no teste e ainda não comprou nada.
+                        $navUpsell = $navTrial && ! Auth::user()->availableCoursesQuery(includeTrial: false)->exists();
+                        $navUpsellCourse = $navTrial?->course;
+                    @endphp
+                    @if ($navUpsell && (config('trial.premium_checkout_url') || $navUpsellCourse?->checkout_url))
+                        <div class="mt-3 space-y-2" data-trial-sidebar-upgrade>
+                            <p class="text-xs font-semibold text-amber-100">Liberar acesso completo agora</p>
+                            @if (config('trial.premium_checkout_url'))
+                                <a href="{{ config('trial.premium_checkout_url') }}" target="_blank" rel="noopener noreferrer" class="block rounded-xl bg-amber-300 px-3 py-2 text-xs font-semibold text-slate-950">
+                                    Assinar Premium anual
+                                    <span class="block font-medium text-slate-800">Todos os cursos</span>
+                                </a>
+                            @endif
+                            @if ($navUpsellCourse?->checkout_url)
+                                <a href="{{ $navUpsellCourse->checkout_url }}" target="_blank" rel="noopener noreferrer" class="block rounded-xl border border-amber-300/40 bg-amber-300/10 px-3 py-2 text-xs font-semibold text-amber-100">
+                                    Comprar só o curso testado
+                                    <span class="block font-medium text-amber-100/80">{{ $navUpsellCourse->name }}</span>
+                                </a>
+                            @endif
+                        </div>
                     @endif
                 </div>
 

@@ -39,6 +39,15 @@ class TrialUsageLimiter
      */
     public function questionTrial(User $user): ?CourseTrial
     {
+        return $this->accountTrial($user);
+    }
+
+    /**
+     * Teste ativo de uma conta que ainda não comprou nada (quem recebe os avisos de
+     * limite e de fim de teste com a oferta de acesso completo).
+     */
+    public function accountTrial(User $user): ?CourseTrial
+    {
         $trial = $user->courseTrial;
 
         if (! $trial?->isActive() || $user->isAdmin() || $user->availableCoursesQuery(includeTrial: false)->exists()) {
@@ -98,7 +107,7 @@ class TrialUsageLimiter
     public function lessonLimitMessage(): string
     {
         return sprintf(
-            'No teste grátis você pode abrir %d aula(s) nova(s) por dia e já usou as de hoje. As aulas que você já abriu continuam liberadas; amanhã novas aulas são liberadas. Para estudar sem limite, faça a matrícula.',
+            'Você já abriu as %d aula(s) nova(s) de hoje do teste grátis. As aulas que você já abriu continuam liberadas e amanhã novas aulas são liberadas. Não quer esperar? Libere o acesso completo agora e estude sem limite.',
             $this->lessonsPerDay(),
         );
     }
@@ -106,7 +115,7 @@ class TrialUsageLimiter
     public function questionLimitMessage(): string
     {
         return sprintf(
-            'No teste grátis você pode responder %d questão(ões) nova(s) por dia e já chegou ao limite de hoje. Amanhã você pode continuar; para resolver sem limite, faça a matrícula.',
+            'Você já respondeu as %d questão(ões) nova(s) de hoje do teste grátis. Amanhã você pode continuar. Não quer esperar? Libere o acesso completo agora e resolva sem limite.',
             $this->questionsPerDay(),
         );
     }

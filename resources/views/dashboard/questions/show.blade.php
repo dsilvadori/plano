@@ -19,12 +19,18 @@
         </div>
     </x-slot>
 
-    @isset($trialQuestionsLeft)
+    @if (isset($trialQuestionsLeft) && $trialQuestionsLeft > 0)
         <p class="mb-4 rounded-2xl border border-sky-400/20 bg-sky-400/10 px-4 py-3 text-sm text-sky-100" data-trial-questions-left>
             Teste grátis: hoje você ainda pode responder <strong>{{ $trialQuestionsLeft }}</strong> de {{ config('trial.questions_per_day') }} questão(ões) nova(s).
         </p>
+    @endif
+    @isset($trialQuestionsLeft)
+        {{-- Aparece ao bater o limite do dia (já ao abrir a página ou ao responder). --}}
+        <div class="mb-4 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100 {{ $trialQuestionsLeft === 0 ? '' : 'hidden' }}" role="alert" data-trial-question-limit>
+            <p data-trial-question-limit-message>{{ app(\App\Services\TrialUsageLimiter::class)->questionLimitMessage() }}</p>
+            <x-trial-upgrade-actions class="mt-3" />
+        </div>
     @endisset
-    <p class="mb-4 hidden rounded-2xl border border-rose-400/30 bg-rose-400/10 px-4 py-3 text-sm text-rose-100" role="alert" data-trial-question-limit></p>
 
     @php
         $showCounts = [
@@ -239,9 +245,12 @@
                             // Limite diário do teste grátis: avisa e mantém a questão sem resposta.
                             const limit = await response.json().catch(() => ({}));
                             const banner = document.querySelector('[data-trial-question-limit]');
+                            const bannerMessage = banner?.querySelector('[data-trial-question-limit-message]');
 
                             if (banner) {
-                                banner.textContent = limit.message || 'Você chegou ao limite de questões do teste grátis por hoje.';
+                                if (bannerMessage && limit.message) {
+                                    bannerMessage.textContent = limit.message;
+                                }
                                 banner.classList.remove('hidden');
                                 banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
                             }
