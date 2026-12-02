@@ -452,6 +452,9 @@
                             @if ($course->checkout_url)
                                 <a href="{{ $course->checkout_url }}" target="_blank" rel="noopener noreferrer" class="font-semibold underline">Matricule-se</a>
                             @endif
+                            @if (config('trial.premium_checkout_url'))
+                                ou <a href="{{ config('trial.premium_checkout_url') }}" target="_blank" rel="noopener noreferrer" class="font-semibold underline">assine o Premium anual</a> (todos os cursos).
+                            @endif
                         </p>
                     @endif
                     @if ($digitalBookDownloadUrl)

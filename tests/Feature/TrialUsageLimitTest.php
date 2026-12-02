@@ -109,7 +109,7 @@ class TrialUsageLimitTest extends TestCase
 
         $this->openLesson($student, $third)
             ->assertRedirect(route('courses.show', $this->course->slug))
-            ->assertSessionHas('trial_error', fn (string $message) => str_contains($message, '2 aula(s) nova(s) por dia'));
+            ->assertSessionHas('trial_error', fn (string $message) => str_contains($message, 'as 2 aula(s) nova(s) de hoje'));
 
         // Rever aula já aberta continua livre, inclusive o PDF; aula não liberada não abre o PDF.
         $this->openLesson($student, $first)->assertOk();
@@ -207,5 +207,109 @@ class TrialUsageLimitTest extends TestCase
         foreach ($this->questions as $question) {
             $this->answerJson($student, $question)->assertOk();
         }
+    }
+
+    public function test_daily_lesson_limit_warns_and_offers_full_access(): void
+    {
+        config(['trial.premium_checkout_url' => 'https://pay.example.com/premium-anual']);
+        $this->course->update(['checkout_url' => 'https://pay.example.com/curso']);
+        $other = Course::factory()->create(['status' => 'published']);
+        $student = $this->trialStudent();
+        [$first, $second, $third] = $this->lessons;
+
+        // O teste continua valendo para um curso só.
+        $this->assertFalse($student->availableCoursesQuery()->whereKey($other->id)->exists());
+
+        $this->openLesson($student, $first)->assertOk()->assertDontSee('data-trial-urgency', false);
+
+        // A segunda aula do dia esgota o limite: aviso com as duas ofertas.
+        $this->openLesson($student, $second)
+            ->assertOk()
+            ->assertSee('data-trial-urgency', false)
+            ->assertSee('Você já abriu as 2 aulas de hoje do teste grátis.')
+            ->assertSee('https://pay.example.com/premium-anual', false)
+            ->assertSee('https://pay.example.com/curso', false);
+
+        $this->openLesson($student, $third)->assertRedirect(route('courses.show', $this->course->slug));
+
+        $this->actingAs($student)->get(route('courses.show', $this->course->slug))
+            ->assertOk()
+            ->assertSee('Você já abriu as 2 aulas de hoje.')
+            ->assertSee('data-trial-upgrade-premium', false)
+            ->assertSee('https://pay.example.com/curso', false);
+    }
+
+    public function test_trial_ending_soon_warns_and_offers_course_and_premium_checkout(): void
+    {
+        config(['trial.premium_checkout_url' => 'https://pay.example.com/premium-anual']);
+        $this->course->update(['checkout_url' => 'https://pay.example.com/curso']);
+        $student = $this->trialStudent();
+
+        $this->actingAs($student)->get(route('courses.mine'))
+            ->assertOk()
+            ->assertDontSee('data-trial-urgency', false);
+
+        $student->courseTrial->update(['expires_at' => now()->addDay()]);
+
+        $this->actingAs($student->fresh())->get(route('courses.mine'))
+            ->assertOk()
+            ->assertSee('Seu teste grátis está acabando: falta(m) 1 dia(s).')
+            ->assertSee('https://pay.example.com/premium-anual', false)
+            ->assertSee('https://pay.example.com/curso', false);
+
+        $this->actingAs($student->fresh())->get(route('courses.show', $this->course->slug))
+            ->assertOk()
+            ->assertSee('Seu teste está acabando: falta(m) 1 dia(s).')
+            ->assertSee('https://pay.example.com/premium-anual', false);
+    }
+
+    public function test_question_limit_notice_offers_full_access(): void
+    {
+        config(['trial.premium_checkout_url' => 'https://pay.example.com/premium-anual']);
+        $student = $this->trialStudent();
+        [$first, $second] = $this->questions;
+
+        $this->answerJson($student, $first)->assertOk();
+        $this->answerJson($student, $second)->assertOk();
+
+        $this->actingAs($student)->get(route('questions.show', $first->question_bank_id))
+            ->assertOk()
+            ->assertSee('Você já respondeu as 2 questão(ões) nova(s) de hoje')
+            ->assertSee('https://pay.example.com/premium-anual', false)
+            ->assertDontSee('data-trial-questions-left', false);
+    }
+
+    public function test_sidebar_always_offers_full_access_to_trial_students_without_purchase(): void
+    {
+        config(['trial.premium_checkout_url' => 'https://pay.example.com/premium-anual']);
+        $this->course->update(['checkout_url' => 'https://pay.example.com/curso']);
+        $student = $this->trialStudent();
+
+        // Teste no começo (7 dias): sem aviso de urgência, mas a oferta fica no menu.
+        $this->actingAs($student)->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee('data-trial-urgency', false)
+            ->assertSee('data-trial-sidebar-upgrade', false)
+            ->assertSee('https://pay.example.com/premium-anual', false)
+            ->assertSee('https://pay.example.com/curso', false);
+
+        // Quem comprou um curso não vê mais a oferta.
+        $student->courses()->attach($this->course->id, ['source' => 'manual']);
+
+        $this->actingAs($student->fresh())->get(route('dashboard'))
+            ->assertOk()
+            ->assertDontSee('data-trial-sidebar-upgrade', false);
+    }
+
+    public function test_ending_soon_warning_starts_three_days_before_the_end(): void
+    {
+        $student = $this->trialStudent();
+
+        $student->courseTrial->update(['expires_at' => now()->addDays(4)]);
+        $this->actingAs($student->fresh())->get(route('courses.mine'))->assertDontSee('data-trial-urgency', false);
+
+        $student->courseTrial->update(['expires_at' => now()->addDays(3)]);
+        $this->actingAs($student->fresh())->get(route('courses.mine'))
+            ->assertSee('Seu teste grátis está acabando: falta(m) 3 dia(s).');
     }
 }

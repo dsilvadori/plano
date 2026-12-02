@@ -8,7 +8,7 @@
     $viewer = auth()->user();
     // Conferido uma vez por página (a regra da conta vale para todos os cartões).
     $accountCanTrial = $viewer && once(fn () => app(\App\Services\CourseTrialStarter::class)->canStart($viewer));
-    $offerTrial = ! $hasAccess && $accountCanTrial && $course->allows_trial && $course->is_active && $course->status === 'published';
+    $offerTrial = ! $hasAccess && $accountCanTrial && $course->is_active && $course->status === 'published';
 @endphp
 
 <article class="card-subtle flex h-full flex-col overflow-hidden p-0">

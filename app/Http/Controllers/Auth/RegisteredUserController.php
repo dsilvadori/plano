@@ -98,7 +98,6 @@ class RegisteredUserController extends Controller
             ->where('slug', $slug)
             ->where('is_active', true)
             ->where('status', 'published')
-            ->where('allows_trial', true)
             ->first();
     }
 }
