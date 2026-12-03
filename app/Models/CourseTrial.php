@@ -45,7 +45,15 @@ class CourseTrial extends Model
 
     public function isActive(): bool
     {
-        return $this->expires_at->isFuture();
+        return $this->isPermanent() || $this->expires_at->isFuture();
+    }
+
+    /**
+     * Teste da conta de demonstração: nunca vence.
+     */
+    public function isPermanent(): bool
+    {
+        return (bool) $this->user?->isTrialDemo();
     }
 
     public function isExpired(): bool
@@ -57,6 +65,11 @@ class CourseTrial extends Model
     {
         if ($this->isExpired()) {
             return 0;
+        }
+
+        if (! $this->expires_at->isFuture()) {
+            // Teste permanente já passou da data: mostra o prazo cheio, como um teste novo.
+            return self::DURATION_DAYS;
         }
 
         return max(1, (int) ceil(now()->diffInHours($this->expires_at) / 24));

@@ -35,6 +35,11 @@ class CourseTrialStarter
             return 'Você já tem acesso a este curso.';
         }
 
+        // Conta de demonstração pode começar o teste de novo em outro curso (troca o curso).
+        if ($user->isTrialDemo()) {
+            return null;
+        }
+
         if ($user->hasUsedTrial()) {
             return 'Você já usou o seu teste grátis. Cada conta pode testar um curso uma única vez.';
         }
@@ -101,6 +106,10 @@ class CourseTrialStarter
      */
     public function start(User $user, Course $course, ?string $cpf = null): ?CourseTrial
     {
+        if ($user->isTrialDemo() && $user->courseTrial) {
+            return $this->switchDemoCourse($user->courseTrial, $user, $course);
+        }
+
         $cpf = Cpf::normalize($user->cpf ?: $cpf);
 
         if (! $this->canStart($user, $course) || $this->cpfProblem($cpf, $user)) {
@@ -126,6 +135,27 @@ class CourseTrialStarter
         }
 
         $user->setRelation('courseTrial', $trial);
+
+        return $trial;
+    }
+
+    /**
+     * Conta de demonstração: move o teste para outro curso e recomeça como um teste novo
+     * (prazo cheio e limites do dia zerados).
+     */
+    protected function switchDemoCourse(CourseTrial $trial, User $user, Course $course): ?CourseTrial
+    {
+        if (! $this->canStart($user, $course)) {
+            return null;
+        }
+
+        $trial->usages()->delete();
+        $trial->forceFill([
+            'course_id' => $course->id,
+            'started_at' => now(),
+            'expires_at' => now()->addDays(CourseTrial::DURATION_DAYS),
+        ])->save();
+        $trial->unsetRelation('course');
 
         return $trial;
     }

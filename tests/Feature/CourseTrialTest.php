@@ -606,4 +606,59 @@ class CourseTrialTest extends TestCase
             ->get(CourseTrialResource::getUrl('index'))
             ->assertForbidden();
     }
+
+    public function test_demo_account_has_permanent_trial_and_can_switch_course(): void
+    {
+        [$course, $lesson] = $this->courseWithPdfLesson();
+        $other = Course::factory()->create(['status' => 'published']);
+        $demo = User::factory()->create(['role' => 'student', 'cpf' => '52998224725', 'trial_demo' => true]);
+
+        $this->actingAs($demo)->post(route('courses.trial.store', $course->slug))
+            ->assertRedirect(route('courses.show', $course->slug));
+        $this->actingAs($demo)->get(route('courses.lessons.show', [$course->slug, $lesson]))->assertOk();
+        $this->assertSame(1, $demo->fresh()->courseTrial->usages()->count());
+
+        // Passa muito da data: continua em teste.
+        $this->travel(30)->days();
+        $demo = $demo->fresh();
+        $this->assertTrue($demo->courseTrial->isActive());
+        $this->assertSame(CourseTrial::DURATION_DAYS, $demo->courseTrial->daysLeft());
+        $this->assertTrue($demo->availableCoursesQuery()->whereKey($course->id)->exists());
+
+        // Outro curso mostra o botão de teste e a troca recomeça o teste nele.
+        $this->actingAs($demo)->get(route('courses.index'))
+            ->assertSee(route('courses.trial.store', $other->slug), false);
+        $this->actingAs($demo)->post(route('courses.trial.store', $other->slug))
+            ->assertRedirect(route('courses.show', $other->slug))
+            ->assertSessionHas('trial_started');
+
+        $demo = $demo->fresh();
+        $this->assertSame(1, CourseTrial::query()->count());
+        $this->assertSame($other->id, $demo->courseTrial->course_id);
+        $this->assertSame(0, $demo->courseTrial->usages()->count());
+        $this->assertTrue($demo->availableCoursesQuery()->whereKey($other->id)->exists());
+        $this->assertFalse($demo->availableCoursesQuery()->whereKey($course->id)->exists());
+        $this->assertFalse($demo->canDownloadCourseMaterial($other));
+
+        // Conta comum continua com um teste só, que vence.
+        $regular = User::factory()->create(['role' => 'student', 'cpf' => '11144477735']);
+        $this->actingAs($regular)->post(route('courses.trial.store', $course->slug));
+        $this->actingAs($regular)->post(route('courses.trial.store', $other->slug))->assertSessionHas('trial_error');
+        $this->travel(8)->days();
+        $this->assertFalse($regular->fresh()->courseTrial->isActive());
+    }
+
+    public function test_admin_marks_demo_account(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        $this->actingAs(User::factory()->admin()->create());
+
+        Livewire::test(EditUser::class, ['record' => $student->getRouteKey()])
+            ->assertFormFieldExists('trial_demo')
+            ->fillForm(['trial_demo' => true])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertTrue($student->fresh()->isTrialDemo());
+    }
 }

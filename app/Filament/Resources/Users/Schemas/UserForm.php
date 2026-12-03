@@ -12,6 +12,7 @@ use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
@@ -78,6 +79,10 @@ class UserForm
                         }
                     })
                     ->required(),
+                Toggle::make('trial_demo')
+                    ->label('Conta de demonstração (teste grátis permanente)')
+                    ->helperText('Para gravar vídeos: o teste grátis desta conta nunca vence e ela pode trocar de curso tocando em "Testar 7 dias grátis" em outro curso. Cada troca recomeça o teste (7 dias e limites do dia zerados). Não use em conta de aluno real.')
+                    ->visible(fn (Get $get): bool => $get('role') === 'student'),
                 DateTimePicker::make('access_expires_at')
                     ->label('Assinatura válida até')
                     ->native(false)

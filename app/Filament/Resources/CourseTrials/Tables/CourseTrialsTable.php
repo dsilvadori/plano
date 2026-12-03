@@ -50,12 +50,14 @@ class CourseTrialsTable
                     ->label('Situação')
                     ->badge()
                     ->state(fn (CourseTrial $record): string => match (true) {
+                        (bool) $record->user?->trial_demo => 'Demonstração',
                         $record->hasConverted() => 'Comprou',
                         $record->isActive() => 'Em teste · '.$record->daysLeft().' dia(s)',
                         default => 'Encerrado',
                     })
                     ->color(fn (string $state): string => match (true) {
                         $state === 'Comprou' => 'success',
+                        $state === 'Demonstração' => 'warning',
                         str_starts_with($state, 'Em teste') => 'info',
                         default => 'gray',
                     }),
