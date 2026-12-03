@@ -21,7 +21,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
-#[Fillable(['name', 'email', 'password', 'role', 'access_expires_at', 'phone', 'cpf', 'tutory_customer_id', 'last_login_at'])]
+#[Fillable(['name', 'email', 'password', 'role', 'access_expires_at', 'phone', 'cpf', 'trial_demo', 'tutory_customer_id', 'last_login_at'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser
 {
@@ -39,6 +39,7 @@ class User extends Authenticatable implements FilamentUser
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'access_expires_at' => 'datetime',
+            'trial_demo' => 'boolean',
             'password' => 'hashed',
         ];
     }
@@ -204,7 +205,16 @@ class User extends Authenticatable implements FilamentUser
 
     public function courseTrial(): HasOne
     {
-        return $this->hasOne(CourseTrial::class);
+        // chaperone: o teste já sabe de quem é (conta de demonstração) sem nova consulta.
+        return $this->hasOne(CourseTrial::class)->chaperone();
+    }
+
+    /**
+     * Conta de demonstração: teste grátis sem prazo e que pode trocar de curso.
+     */
+    public function isTrialDemo(): bool
+    {
+        return $this->isStudent() && (bool) $this->trial_demo;
     }
 
     public function hasUsedTrial(): bool
