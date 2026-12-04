@@ -22,7 +22,17 @@ class StudyPlanGenerator
 {
     protected const POST_THEORY_RESERVE_WEEKS = 2;
 
+    protected const REVIEW_SUBJECTS_PER_DAY = 2;
+
     protected array $publishedReadyCourseIds = [];
+
+    /** Matérias estudadas em ordem de estudo, usadas para rodiziar revisões e questões. */
+    protected array $reserveStudiedModules = [];
+
+    /** Matérias com teoria no dia atual da geração. */
+    protected array $reserveDayModules = [];
+
+    protected int $reserveRotationCursor = 0;
 
     public function generate(
         User $user,
@@ -157,7 +167,7 @@ class StudyPlanGenerator
                 ->values();
 
             $preservedMinutesByModule = $preservedItems
-                ->filter(fn (StudyPlanItem $item): bool => filled($item->course_module_id) && in_array($item->course_module_id, $moduleIds, true))
+                ->filter(fn (StudyPlanItem $item): bool => $this->isTheoryItem($item) && filled($item->course_module_id) && in_array($item->course_module_id, $moduleIds, true))
                 ->groupBy('course_module_id')
                 ->map(fn (Collection $items): int => (int) $items->sum('estimated_minutes'))
                 ->all();
@@ -181,7 +191,12 @@ class StudyPlanGenerator
             $studyPlan->save();
 
             $completedModules = $preservedItems
-                ->filter(fn (StudyPlanItem $item): bool => in_array($item->course_module_id, $moduleIds, true))
+                ->filter(fn (StudyPlanItem $item): bool => $this->isTheoryItem($item) && in_array($item->course_module_id, $moduleIds, true))
+                ->sortBy([
+                    ['scheduled_date', 'asc'],
+                    ['sort_order', 'asc'],
+                    ['id', 'asc'],
+                ])
                 ->map(fn (StudyPlanItem $item): ?string => $item->courseModule?->name)
                 ->filter()
                 ->unique()
@@ -227,7 +242,7 @@ class StudyPlanGenerator
         $modules = $payload['modules'];
         $completedItems = $studyPlan->items->whereNotNull('completed_at')->values();
         $completedMinutesByModule = $completedItems
-            ->filter(fn ($item) => filled($item->course_module_id))
+            ->filter(fn ($item) => $this->isTheoryItem($item) && filled($item->course_module_id))
             ->groupBy('course_module_id')
             ->map(fn (Collection $items) => (int) $items->sum('estimated_minutes'))
             ->all();
@@ -246,6 +261,12 @@ class StudyPlanGenerator
         $studyPlan->save();
 
         $completedModules = $completedItems
+            ->filter(fn ($item) => $this->isTheoryItem($item))
+            ->sortBy([
+                ['scheduled_date', 'asc'],
+                ['sort_order', 'asc'],
+                ['id', 'asc'],
+            ])
             ->map(fn ($item) => $item->courseModule?->name)
             ->filter()
             ->unique()
@@ -1015,6 +1036,7 @@ class StudyPlanGenerator
         $weeklyTheoryMinutes = [];
         $postTheoryReserveWeeks = [];
         $weekReferenceStart = $weekReferenceStart?->copy()->startOfWeek(CarbonInterface::MONDAY) ?? $start->copy()->startOfWeek(CarbonInterface::MONDAY);
+        $this->seedReserveRotation($orderedModules, $completedModules);
 
         for ($date = $start->copy(); $date->lte($exam); $date->addDay()) {
             $dayKey = strtolower($date->englishDayOfWeek);
@@ -1022,6 +1044,8 @@ class StudyPlanGenerator
             if (! in_array($dayKey, $availableDays, true)) {
                 continue;
             }
+
+            $this->reserveDayModules = [];
 
             $remainingToday = (int) ($availableMinutesByDay[$dayKey] ?? 0);
             if ($remainingToday < 15) {
@@ -1371,8 +1395,15 @@ class StudyPlanGenerator
         bool $fillAvailable = false,
     ): int {
         $allocated = 0;
+        $blueprint = $this->buildReserveBlueprint($dayKey, $availableMinutes, $fillAvailable);
 
-        foreach ($this->buildReserveBlueprint($dayKey, $availableMinutes, $fillAvailable) as $reserveBlock) {
+        if ($blueprint === []) {
+            return 0;
+        }
+
+        $referenceModules = $this->resolveReserveReferenceModules();
+
+        foreach ($blueprint as $reserveBlock) {
             $this->createReserveItem(
                 $plan,
                 $date,
@@ -1385,6 +1416,7 @@ class StudyPlanGenerator
                 $completedModules,
                 $orderedModules,
                 $remainingByModule,
+                $referenceModules,
             );
 
             $allocated += $reserveBlock['minutes'];
@@ -1444,6 +1476,7 @@ class StudyPlanGenerator
         ]);
 
         $this->attachOnlineLessonsToItem($item, $module, $lessonNames, $lessonBlock['track_names'] ?? [], $lessonBlock['lesson_ids'] ?? []);
+        $this->rememberStudiedModule($module);
 
         $remainingByModule[$module->id] -= $estimatedMinutes;
         $lessonStates[$module->id] = $lessonBlock['state'];
@@ -1473,6 +1506,7 @@ class StudyPlanGenerator
         array $completedModules,
         Collection $orderedModules,
         array $remainingByModule,
+        array $referenceModules = [],
     ): void {
         [$module, $title, $description] = $this->pickReserveContext(
             $type,
@@ -1482,6 +1516,7 @@ class StudyPlanGenerator
             $blockNumber,
             $dayKey,
             $plannedMinutes,
+            $referenceModules,
         );
 
         $plan->items()->create([
@@ -2304,29 +2339,34 @@ class StudyPlanGenerator
         int $blockNumber,
         string $dayKey,
         int $plannedMinutes,
+        array $referenceModules = [],
     ): array {
-        $currentModule = $orderedModules->first(fn (CourseModule $module) => ($remainingByModule[$module->id] ?? 0) > 0);
-        $referenceModuleName = $currentModule?->name ?? collect($completedModules)->last();
+        $referenceModules = array_values($referenceModules);
+        $fallbackModule = $orderedModules->first(fn (CourseModule $module) => ($remainingByModule[$module->id] ?? 0) > 0);
+        $module = $referenceModules[0] ?? $fallbackModule;
+        $topic = collect($referenceModules)
+            ->map(fn (CourseModule $referenceModule): string => trim($referenceModule->name))
+            ->filter()
+            ->unique()
+            ->implode(' e ');
 
         if ($type === 'review') {
-            $topic = collect($completedModules)->take(-2)->implode(' e ');
-
             return [
-                $currentModule,
+                $module,
                 'Bloco '.$blockNumber.' · Revisão',
                 $topic !== ''
-                    ? 'Reserva de até '.$plannedMinutes.' minutos para retomar resumos, mapas mentais e pontos críticos de '.$topic.'.'
-                    : 'Reserva de até '.$plannedMinutes.' minutos para retomar resumos, mapas mentais e os principais pontos estudados para consolidar a memória.',
+                    ? 'Reserva de até '.$plannedMinutes.' minutos. Dica: aproveite o resumo, os mapas mentais e o ebook de '.$topic.' para revisar.'
+                    : 'Reserva de até '.$plannedMinutes.' minutos. Dica: aproveite o resumo, os mapas mentais e o ebook das aulas já estudadas para revisar.',
             ];
         }
 
         if ($type === 'questions') {
             return [
-                $currentModule,
+                $module,
                 'Bloco '.$blockNumber.' · Questões',
-                $referenceModuleName
-                    ? 'Reserva de até '.$plannedMinutes.' minutos para resolver questões e consolidar o conteúdo de '.$referenceModuleName.'.'
-                    : 'Reserva de até '.$plannedMinutes.' minutos para resolver questões e medir retenção.',
+                $topic !== ''
+                    ? 'Reserva de até '.$plannedMinutes.' minutos. Dica: resolva as questões de fixação da IA nas aulas de '.$topic.' e complemente com o Banco de Questões.'
+                    : 'Reserva de até '.$plannedMinutes.' minutos. Dica: resolva as questões de fixação da IA nas aulas já estudadas e complemente com o Banco de Questões.',
             ];
         }
 
@@ -2335,6 +2375,63 @@ class StudyPlanGenerator
             'Bloco '.$blockNumber.' · Bloco complementar',
             'Reserva de até '.$plannedMinutes.' minutos para reforçar o conteúdo mais relevante da sua trilha.',
         ];
+    }
+
+    protected function isTheoryItem(StudyPlanItem $item): bool
+    {
+        return in_array($item->type, ['basic', 'specific', 'complementary', 'other'], true);
+    }
+
+    protected function seedReserveRotation(Collection $orderedModules, array $studiedModuleNames): void
+    {
+        $this->reserveStudiedModules = [];
+        $this->reserveDayModules = [];
+        $this->reserveRotationCursor = 0;
+
+        foreach ($studiedModuleNames as $moduleName) {
+            $module = $orderedModules->first(fn (CourseModule $module): bool => $module->name === $moduleName
+                && in_array($this->normalizeModuleType($module->type), ['basic', 'specific', 'complementary'], true));
+
+            if ($module) {
+                $this->reserveStudiedModules[$module->id] = $module;
+            }
+        }
+    }
+
+    protected function rememberStudiedModule(CourseModule $module): void
+    {
+        $this->reserveDayModules[$module->id] = $module;
+        $this->reserveStudiedModules[$module->id] ??= $module;
+    }
+
+    /**
+     * Revisão e questões usam as matérias estudadas no próprio dia. Em dias sem teoria
+     * (fim do conteúdo ou sábado só de prática), fazem rodízio entre todas as matérias
+     * já estudadas, para que os dias seguidos não repitam sempre a mesma revisão.
+     */
+    protected function resolveReserveReferenceModules(): array
+    {
+        if ($this->reserveDayModules !== []) {
+            return array_values($this->reserveDayModules);
+        }
+
+        $studied = array_values($this->reserveStudiedModules);
+        $count = count($studied);
+
+        if ($count === 0) {
+            return [];
+        }
+
+        $take = min(self::REVIEW_SUBJECTS_PER_DAY, $count);
+        $selected = [];
+
+        for ($offset = 0; $offset < $take; $offset++) {
+            $selected[] = $studied[($this->reserveRotationCursor + $offset) % $count];
+        }
+
+        $this->reserveRotationCursor = ($this->reserveRotationCursor + $take) % $count;
+
+        return $selected;
     }
 
     protected function makeItemTitle(string $type, string $moduleName, int $blockNumber): string

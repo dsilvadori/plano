@@ -1881,6 +1881,118 @@ class StudyPlanGeneratorTest extends TestCase
         }
     }
 
+    public function test_post_theory_review_days_rotate_subjects_instead_of_repeating_the_same_review(): void
+    {
+        Carbon::setTestNow('2026-08-17 09:00:00');
+
+        try {
+            $course = Course::factory()->create();
+            $student = User::factory()->create();
+            $student->courses()->attach($course, ['source' => 'manual']);
+
+            foreach (['Português - Crase', 'Matemática - Frações', 'Direito Constitucional - Princípios', 'Informática - Windows'] as $index => $name) {
+                CourseModule::factory()->create([
+                    'course_id' => $course->id,
+                    'name' => $name,
+                    'type' => $index % 2 === 0 ? 'basic' : 'specific',
+                    'lessons' => [['name' => 'Aula de '.$name, 'minutes' => 40]],
+                    'workload_minutes' => 40,
+                    'sort_order' => $index + 1,
+                ]);
+            }
+
+            $plan = app(StudyPlanGenerator::class)->generate(
+                $student,
+                $course,
+                null,
+                '2026-10-30',
+                '2026-08-17',
+                ['monday', 'wednesday', 'friday'],
+                ['monday' => 60, 'wednesday' => 60, 'friday' => 60],
+                'balanced',
+            );
+
+            $postTheoryReviews = $plan->items()
+                ->orderBy('scheduled_date')
+                ->orderBy('sort_order')
+                ->get()
+                ->groupBy(fn ($item): string => $item->scheduled_date->toDateString())
+                ->filter(fn ($dayItems): bool => $dayItems->every(fn ($item): bool => in_array($item->type, ['questions', 'review'], true)))
+                ->map(fn ($dayItems): string => (string) $dayItems->firstWhere('type', 'review')?->description)
+                ->values();
+
+            $this->assertGreaterThanOrEqual(4, $postTheoryReviews->count());
+            $this->assertGreaterThan(1, $postTheoryReviews->unique()->count());
+            $this->assertNotSame($postTheoryReviews[0], $postTheoryReviews[1]);
+
+            foreach (['Português - Crase', 'Matemática - Frações', 'Direito Constitucional - Princípios', 'Informática - Windows'] as $subject) {
+                $this->assertSame(
+                    1,
+                    substr_count($postTheoryReviews[0], $subject) + substr_count($postTheoryReviews[1], $subject),
+                    $subject.' deveria aparecer em exatamente um dos dois primeiros dias de revisão final.',
+                );
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_questions_and_review_blocks_give_tips_about_the_subjects_studied_that_day(): void
+    {
+        Carbon::setTestNow('2026-08-17 09:00:00');
+
+        try {
+            $course = Course::factory()->create();
+            $student = User::factory()->create();
+            $student->courses()->attach($course, ['source' => 'manual']);
+
+            CourseModule::factory()->create([
+                'course_id' => $course->id,
+                'name' => 'Português - Crase',
+                'type' => 'basic',
+                'lessons' => [['name' => 'Crase', 'minutes' => 40], ['name' => 'Crase II', 'minutes' => 40]],
+                'workload_minutes' => 80,
+                'sort_order' => 1,
+            ]);
+            CourseModule::factory()->create([
+                'course_id' => $course->id,
+                'name' => 'Direito Penal - Crimes',
+                'type' => 'specific',
+                'lessons' => [['name' => 'Crimes', 'minutes' => 40], ['name' => 'Crimes II', 'minutes' => 40]],
+                'workload_minutes' => 80,
+                'sort_order' => 2,
+            ]);
+
+            $plan = app(StudyPlanGenerator::class)->generate(
+                $student,
+                $course,
+                null,
+                '2026-09-30',
+                '2026-08-17',
+                ['monday'],
+                ['monday' => 120],
+                'balanced',
+            );
+
+            $firstDay = $plan->items()->whereDate('scheduled_date', '2026-08-17')->orderBy('sort_order')->get();
+            $questions = $firstDay->firstWhere('type', 'questions');
+            $review = $firstDay->firstWhere('type', 'review');
+
+            $this->assertNotNull($questions);
+            $this->assertNotNull($review);
+            $this->assertStringContainsString('questões de fixação da IA', $questions->description);
+            $this->assertStringContainsString('Banco de Questões', $questions->description);
+            $this->assertStringContainsString('resumo, os mapas mentais e o ebook', $review->description);
+
+            foreach ($firstDay->whereIn('type', ['basic', 'specific']) as $theoryItem) {
+                $this->assertStringContainsString($theoryItem->courseModule->name, $questions->description);
+                $this->assertStringContainsString($theoryItem->courseModule->name, $review->description);
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_generator_keeps_questions_and_reviews_at_end_of_day_while_theory_remains(): void
     {
         Carbon::setTestNow('2026-07-20 09:00:00');

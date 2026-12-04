@@ -70,11 +70,47 @@ Artisan::command('courses:ensure-start-here {--course-id=* : Limita a atualizaç
     return 0;
 })->purpose('Garante módulo, trilha e aula Comece por aqui em todos os cursos');
 
-Artisan::command('study-plans:refresh-active {--course-id=* : Limita a atualização a um ou mais cursos} {--from-date= : Regera itens não concluídos a partir desta data, no formato YYYY-MM-DD} {--dry-run}', function (ActiveStudyPlanRefresher $refresher) {
+Artisan::command('study-plans:refresh-active {--course-id=* : Limita a atualização a um ou mais cursos} {--user-id=* : Atualiza apenas os planos ativos destes alunos} {--from-date= : Regera itens não concluídos a partir desta data, no formato YYYY-MM-DD} {--dry-run}', function (ActiveStudyPlanRefresher $refresher) {
     $courseIds = collect((array) $this->option('course-id'))
         ->filter()
         ->map(fn ($id): int => (int) $id)
         ->values();
+    $userIds = collect((array) $this->option('user-id'))
+        ->filter()
+        ->map(fn ($id): int => (int) $id)
+        ->values();
+
+    if ($userIds->isNotEmpty()) {
+        $plans = StudyPlan::query()
+            ->where('status', 'active')
+            ->whereIn('user_id', $userIds)
+            ->when($courseIds->isNotEmpty(), fn ($query) => $query->whereIn('course_id', $courseIds))
+            ->orderBy('id')
+            ->get();
+
+        if ($plans->isEmpty()) {
+            $this->warn('Nenhum plano ativo encontrado para os alunos informados.');
+
+            return 0;
+        }
+
+        if ($this->option('dry-run')) {
+            DB::beginTransaction();
+        }
+
+        $fromDate = filled($this->option('from-date')) ? (string) $this->option('from-date') : now()->toDateString();
+        $refreshed = $plans->filter(fn (StudyPlan $plan): bool => $refresher->refreshPlanFromDate($plan, $fromDate))->count();
+
+        if ($this->option('dry-run')) {
+            DB::rollBack();
+            $this->info('Simulação concluída. Nada foi gravado.');
+        }
+
+        $this->info("Planos ativos atualizados: {$refreshed}.");
+
+        return 0;
+    }
+
     $query = Course::query()
         ->where('is_active', true)
         ->when($courseIds->isNotEmpty(), fn ($query) => $query->whereIn('id', $courseIds));

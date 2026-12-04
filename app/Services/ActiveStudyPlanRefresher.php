@@ -7,6 +7,7 @@ use App\Models\Course;
 use App\Models\CourseModule;
 use App\Models\CourseModuleTrack;
 use App\Models\Lesson;
+use App\Models\StudyPlan;
 use App\Models\StudyTrack;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
@@ -44,35 +45,60 @@ class ActiveStudyPlanRefresher
             ->chunkById(25, function (Collection $plans) use ($course, $cutoff, $replaceRemovedModulesFrom, &$refreshed): void {
                 $officialStudyTrack = $this->officialStudyTrackFor($course);
 
-                $plans->each(function ($plan) use ($course, $cutoff, $replaceRemovedModulesFrom, $officialStudyTrack, &$refreshed): void {
+                $plans->each(function (StudyPlan $plan) use ($course, $cutoff, $replaceRemovedModulesFrom, $officialStudyTrack, &$refreshed): void {
                     if (! $plan->user) {
                         return;
                     }
 
-                    $examDate = $plan->exam_date_confirmed && $plan->exam_date
-                        ? $plan->exam_date->toDateString()
-                        : null;
-                    $studyTrack = $plan->studyTrack ?: $officialStudyTrack;
-
-                    $this->generator->regenerateFromDate(
-                        $plan,
-                        $plan->course ?: $course,
-                        $studyTrack,
-                        $examDate,
-                        $plan->start_date?->toDateString() ?? now()->toDateString(),
-                        $plan->available_days ?? [],
-                        $plan->available_minutes_by_day ?? [],
-                        $plan->intensity,
-                        $cutoff->toDateString(),
-                        false,
-                        $replaceRemovedModulesFrom->toDateString(),
-                    );
+                    $this->regeneratePlan($plan, $plan->course ?: $course, $officialStudyTrack, $cutoff, $replaceRemovedModulesFrom);
 
                     $refreshed++;
                 });
             });
 
         return $refreshed;
+    }
+
+    public function refreshPlanFromDate(StudyPlan $plan, string $fromDate): bool
+    {
+        $plan->loadMissing(['course', 'studyTrack', 'user']);
+
+        if (! $plan->user || ! $plan->course) {
+            return false;
+        }
+
+        $cutoff = Carbon::parse($fromDate)->startOfDay();
+        CourseCatalogController::forgetCourseCatalogCache((int) $plan->course->id);
+
+        $this->regeneratePlan($plan, $plan->course, $this->officialStudyTrackFor($plan->course), $cutoff, $cutoff);
+
+        return true;
+    }
+
+    protected function regeneratePlan(
+        StudyPlan $plan,
+        Course $course,
+        ?StudyTrack $officialStudyTrack,
+        CarbonInterface $cutoff,
+        CarbonInterface $replaceRemovedModulesFrom,
+    ): void {
+        $examDate = $plan->exam_date_confirmed && $plan->exam_date
+            ? $plan->exam_date->toDateString()
+            : null;
+
+        $this->generator->regenerateFromDate(
+            $plan,
+            $course,
+            $plan->studyTrack ?: $officialStudyTrack,
+            $examDate,
+            $plan->start_date?->toDateString() ?? now()->toDateString(),
+            $plan->available_days ?? [],
+            $plan->available_minutes_by_day ?? [],
+            $plan->intensity,
+            $cutoff->toDateString(),
+            false,
+            $replaceRemovedModulesFrom->toDateString(),
+        );
     }
 
     public function refreshCoursesForModule(CourseModule $module): int
