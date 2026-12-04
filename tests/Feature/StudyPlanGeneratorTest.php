@@ -7,6 +7,7 @@ use App\Models\CourseModule;
 use App\Models\StudyTrack;
 use App\Models\User;
 use App\Services\StudyPlanGenerator;
+use Illuminate\Support\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -1083,5 +1084,150 @@ class StudyPlanGeneratorTest extends TestCase
         ]);
 
         $this->assertSame(99, $plan->fresh()->progress_percentage);
+    }
+
+    public function test_days_without_theory_rotate_review_subjects_instead_of_repeating_the_same_review(): void
+    {
+        Carbon::setTestNow('2026-08-17 09:00:00');
+
+        try {
+            $course = Course::factory()->create();
+            $student = User::factory()->create();
+            $subjects = ['Português - Crase', 'Matemática - Frações', 'Direito Constitucional - Princípios', 'Informática - Windows'];
+
+            foreach ($subjects as $index => $name) {
+                CourseModule::factory()->create([
+                    'course_id' => $course->id,
+                    'name' => $name,
+                    'type' => $index % 2 === 0 ? 'basic' : 'specific',
+                    'lessons' => [['name' => 'Aula de '.$name, 'minutes' => 40]],
+                    'workload_minutes' => 40,
+                    'sort_order' => $index + 1,
+                ]);
+            }
+
+            $plan = app(StudyPlanGenerator::class)->generate(
+                $student,
+                $course,
+                null,
+                '2026-10-30',
+                '2026-08-17',
+                ['monday', 'wednesday', 'friday'],
+                ['monday' => 60, 'wednesday' => 60, 'friday' => 60],
+                'balanced',
+            );
+
+            $reserveOnlyReviews = $plan->items()
+                ->orderBy('scheduled_date')
+                ->orderBy('sort_order')
+                ->get()
+                ->groupBy(fn ($item): string => $item->scheduled_date->toDateString())
+                ->filter(fn ($dayItems): bool => $dayItems->every(fn ($item): bool => in_array($item->type, ['questions', 'review'], true)))
+                ->map(fn ($dayItems): string => (string) $dayItems->firstWhere('type', 'review')?->description)
+                ->values();
+
+            $this->assertGreaterThanOrEqual(4, $reserveOnlyReviews->count());
+            $this->assertNotSame($reserveOnlyReviews[0], $reserveOnlyReviews[1]);
+
+            foreach (['Crase', 'Frações', 'Princípios', 'Windows'] as $label) {
+                $this->assertSame(
+                    1,
+                    substr_count($reserveOnlyReviews[0], $label) + substr_count($reserveOnlyReviews[1], $label),
+                    $label.' deveria aparecer em exatamente um dos dois primeiros dias sem teoria.',
+                );
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_questions_and_review_blocks_only_give_study_tips(): void
+    {
+        Carbon::setTestNow('2026-08-17 09:00:00');
+
+        try {
+            $course = Course::factory()->create();
+            $student = User::factory()->create();
+
+            CourseModule::factory()->create([
+                'course_id' => $course->id,
+                'name' => 'Português - Crase',
+                'type' => 'basic',
+                'lessons' => [['name' => 'Crase', 'minutes' => 40], ['name' => 'Crase II', 'minutes' => 40]],
+                'workload_minutes' => 80,
+                'sort_order' => 1,
+            ]);
+
+            $plan = app(StudyPlanGenerator::class)->generate(
+                $student,
+                $course,
+                null,
+                '2026-09-30',
+                '2026-08-17',
+                ['monday'],
+                ['monday' => 90],
+                'balanced',
+            );
+
+            $firstDay = $plan->items()->whereDate('scheduled_date', '2026-08-17')->get();
+            $questions = $firstDay->firstWhere('type', 'questions');
+            $review = $firstDay->firstWhere('type', 'review');
+
+            $this->assertNotNull($questions);
+            $this->assertNotNull($review);
+            $this->assertStringContainsString('Dica: resolva as questões da IA sobre Crase', $questions->description);
+            $this->assertStringContainsString('Banco de Questões', $questions->description);
+            $this->assertStringContainsString('Dica: aproveite o resumo, os mapas mentais e o ebook de Crase', $review->description);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_regenerating_does_not_count_review_and_question_minutes_as_studied_lessons(): void
+    {
+        Carbon::setTestNow('2026-08-17 09:00:00');
+
+        try {
+            $course = Course::factory()->create();
+            $student = User::factory()->create();
+            $lessons = collect(range(1, 6))->map(fn (int $number): array => ['name' => 'Crase '.$number, 'minutes' => 30])->all();
+
+            CourseModule::factory()->create([
+                'course_id' => $course->id,
+                'name' => 'Português - Crase',
+                'type' => 'basic',
+                'lessons' => $lessons,
+                'workload_minutes' => 180,
+                'sort_order' => 1,
+            ]);
+
+            $generator = app(StudyPlanGenerator::class);
+            $plan = $generator->generate($student, $course, null, '2026-10-30', '2026-08-17', ['monday'], ['monday' => 90], 'balanced');
+
+            $plan = $generator->regenerateFromDate(
+                $plan,
+                $course,
+                null,
+                '2026-10-30',
+                '2026-08-17',
+                ['monday'],
+                ['monday' => 90],
+                'balanced',
+                '2026-08-24',
+            );
+
+            $plannedLessons = $plan->items()
+                ->where('type', 'basic')
+                ->orderBy('scheduled_date')
+                ->orderBy('sort_order')
+                ->pluck('description')
+                ->implode(' ');
+
+            foreach (range(1, 6) as $number) {
+                $this->assertStringContainsString('Crase '.$number, $plannedLessons, 'A aula Crase '.$number.' foi pulada ao regerar o plano.');
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }
