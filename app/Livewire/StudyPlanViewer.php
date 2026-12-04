@@ -3,7 +3,6 @@
 namespace App\Livewire;
 
 use App\Models\CourseModule;
-use App\Models\QuestionBank;
 use App\Models\StudyPlan;
 use App\Models\StudyPlanItem;
 use App\Support\LessonTitleNormalizer;
@@ -388,7 +387,6 @@ class StudyPlanViewer extends Component
             : 'Assim que o plano tiver blocos nesta semana, mostramos a distribuição aqui.';
 
         $selectedWeekRange = null;
-        $itemQuestionLinks = $this->buildItemQuestionLinks($selectedWeekItems->where('type', 'questions')->values());
 
         if ($selectedWeekItems->isNotEmpty()) {
             $firstItem = $selectedWeekItems->first();
@@ -409,7 +407,6 @@ class StudyPlanViewer extends Component
             'selectedWeekRange' => $selectedWeekRange,
             'itemLessons' => $itemLessons,
             'itemDisplayMinutes' => $itemDisplayMinutes->all(),
-            'itemQuestionLinks' => $itemQuestionLinks,
             'editableModules' => $this->editableModules(),
         ]);
     }
@@ -473,114 +470,6 @@ class StudyPlanViewer extends Component
             ->sum(fn (array $lesson): int => max(0, (int) ($lesson['minutes'] ?? 0)));
 
         return $onlineLessonMinutes > 0 ? (int) $onlineLessonMinutes : (int) $item->estimated_minutes;
-    }
-
-    protected function buildItemQuestionLinks(Collection $questionItems): array
-    {
-        $links = [];
-        $referencesByItem = [];
-        $allLessonIds = collect();
-
-        $questionItems->each(function (StudyPlanItem $item) use (&$referencesByItem, &$allLessonIds): void {
-            $lessonReferences = $this->questionLessonReferencesForDate($item);
-
-            if ($lessonReferences->isEmpty()) {
-                return;
-            }
-
-            $referencesByItem[$item->id] = $lessonReferences;
-            $allLessonIds = $allLessonIds->merge($lessonReferences->pluck('id')->filter());
-        });
-
-        if ($referencesByItem === []) {
-            return [];
-        }
-
-        $lessonIds = $allLessonIds->unique()->values();
-
-        if ($lessonIds->isEmpty()) {
-            return [];
-        }
-
-        $candidateBanks = QuestionBank::query()
-            ->where('status', 'published')
-            ->with('lessons')
-            ->whereHas('lessons', fn ($query) => $query->whereIn('lessons.id', $lessonIds))
-            ->whereHas('questions', fn ($query) => $query->where('status', 'published'))
-            ->withCount(['questions as related_questions_count' => fn ($query) => $query->where('status', 'published')])
-            ->orderByDesc('related_questions_count')
-            ->orderBy('title')
-            ->get();
-
-        foreach ($referencesByItem as $itemId => $lessonReferences) {
-            $itemLinks = [];
-
-            foreach ($lessonReferences as $lessonReference) {
-                $banks = $candidateBanks
-                    ->filter(fn (QuestionBank $bank): bool => ($lessonReference['id'] ?? null)
-                        && $bank->lessons->contains(fn ($lesson): bool => (int) $lesson->id === (int) $lessonReference['id']));
-
-                foreach ($banks as $linkedBank) {
-                    $matchedLesson = $linkedBank->lessons->first(fn ($lesson): bool => (int) $lesson->id === (int) $lessonReference['id']);
-
-                    $itemLinks[] = [
-                        'label' => 'Resolver questões: '.$linkedBank->title,
-                        'url' => route('questions.show', [$linkedBank, 'plan_id' => $this->studyPlan->id, 'lesson_id' => $matchedLesson?->id]),
-                    ];
-                }
-            }
-
-            $itemLinks = collect($itemLinks)
-                ->unique('url')
-                ->values()
-                ->all();
-
-            if ($itemLinks === []) {
-                continue;
-            }
-
-            $links[$itemId] = $itemLinks;
-        }
-
-        return $links;
-    }
-
-    protected function questionLessonReferencesForDate(StudyPlanItem $questionItem): Collection
-    {
-        $previousQuestionSortOrder = $this->studyPlan->items
-            ->where('scheduled_date', $questionItem->scheduled_date)
-            ->where('type', 'questions')
-            ->filter(fn (StudyPlanItem $item): bool => (int) $item->sort_order < (int) $questionItem->sort_order)
-            ->max('sort_order');
-
-        return $this->studyPlan->items
-            ->where('scheduled_date', $questionItem->scheduled_date)
-            ->whereIn('type', ['basic', 'specific', 'complementary'])
-            ->filter(fn (StudyPlanItem $item): bool => (int) $item->sort_order < (int) $questionItem->sort_order)
-            ->when($previousQuestionSortOrder !== null, fn (Collection $items): Collection => $items
-                ->filter(fn (StudyPlanItem $item): bool => (int) $item->sort_order > (int) $previousQuestionSortOrder))
-            ->flatMap(function (StudyPlanItem $item): array {
-                $linkedLessons = $item->lessons
-                    ->map(fn ($lesson): array => [
-                        'id' => $lesson->id,
-                        'key' => LessonTitleNormalizer::matchKey($lesson->title),
-                    ])
-                    ->all();
-
-                if ($linkedLessons !== []) {
-                    return $linkedLessons;
-                }
-
-                return collect($this->plannedLessonNamesFromDescription((string) $item->description))
-                    ->map(fn (string $name): array => [
-                        'id' => null,
-                        'key' => LessonTitleNormalizer::matchKey($name),
-                    ])
-                    ->all();
-            })
-            ->filter(fn (array $reference): bool => filled($reference['id'] ?? null) || filled($reference['key'] ?? null))
-            ->unique(fn (array $reference): string => ($reference['id'] ?? 'name').':'.($reference['key'] ?? ''))
-            ->values();
     }
 
     protected function plannedLessonNamesFromDescription(string $description): array

@@ -10,6 +10,8 @@ use App\Models\StudyPlan;
 use App\Models\StudyPlanItem;
 use App\Models\StudyTrack;
 use App\Models\User;
+use App\Services\StudyPlanGenerator;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -342,5 +344,53 @@ class RefreshActiveStudyPlansCommandTest extends TestCase
             ->where('course_module_id', $oldModule->id)
             ->whereNotNull('completed_at')
             ->exists());
+    }
+
+    public function test_refresh_active_command_can_target_a_single_student(): void
+    {
+        Carbon::setTestNow('2026-08-17 09:00:00');
+
+        try {
+            $course = Course::factory()->create(['is_active' => true]);
+            CourseModule::factory()->for($course)->create([
+                'name' => 'Português - Crase',
+                'type' => 'basic',
+                'lessons' => [['name' => 'Crase', 'minutes' => 40]],
+                'workload_minutes' => 40,
+                'sort_order' => 1,
+            ]);
+
+            $plans = collect(range(1, 2))->map(function () use ($course): StudyPlan {
+                $student = User::factory()->create();
+                $student->courses()->attach($course, ['source' => 'manual']);
+
+                return app(StudyPlanGenerator::class)->generate(
+                    $student,
+                    $course,
+                    null,
+                    '2026-09-30',
+                    '2026-08-17',
+                    ['monday'],
+                    ['monday' => 60],
+                    'balanced',
+                );
+            });
+
+            $targetItemIds = $plans[0]->items()->pluck('id')->all();
+            $otherItemIds = $plans[1]->items()->pluck('id')->all();
+
+            $this->artisan('study-plans:refresh-active', [
+                '--user-id' => [$plans[0]->user_id],
+                '--from-date' => '2026-08-17',
+            ])
+                ->expectsOutput('Planos ativos atualizados: 1.')
+                ->assertExitCode(0);
+
+            $this->assertNotSame($targetItemIds, $plans[0]->items()->pluck('id')->all());
+            $this->assertTrue($plans[0]->items()->exists());
+            $this->assertSame($otherItemIds, $plans[1]->items()->pluck('id')->all());
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }
