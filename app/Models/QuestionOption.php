@@ -27,7 +27,7 @@ class QuestionOption extends Model
     protected static function booted(): void
     {
         static::saving(function (QuestionOption $option): void {
-            $answerKey = $option->question?->normalizedAnswerKey();
+            $answerKey = $option->question?->correctOptionLabel();
 
             if ($answerKey === null) {
                 $option->is_correct = false;

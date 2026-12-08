@@ -13,6 +13,14 @@ use ZipArchive;
 
 class QuestionSpreadsheetImporter
 {
+    /**
+     * Alternativas fixas das questões Certo/Errado (Cebraspe, Quadrix etc.).
+     */
+    protected const TRUE_FALSE_OPTIONS = [
+        ['label' => 'c', 'text' => 'Certo'],
+        ['label' => 'e', 'text' => 'Errado'],
+    ];
+
     public function import(QuestionBank $bank, string $path, ?int $userId = null): QuestionImportBatch
     {
         return $this->importParsedQuestions($bank, $this->parse($path), $userId, 'xlsx', $bank->source_file_path);
@@ -42,7 +50,7 @@ class QuestionSpreadsheetImporter
                     'topic' => $parsedQuestion['topic'],
                     'subtopic' => $parsedQuestion['subtopic'],
                     'statement' => $parsedQuestion['statement'],
-                    'type' => 'multiple_choice',
+                    'type' => $parsedQuestion['type'] ?? 'multiple_choice',
                     'answer_key' => $parsedQuestion['answer_key'],
                     'commentary' => $parsedQuestion['commentary'],
                     'commentary_provider' => filled($parsedQuestion['commentary']) ? $batch->source_type : null,
@@ -56,11 +64,15 @@ class QuestionSpreadsheetImporter
                     ],
                 ]);
 
-                foreach ($this->normalizeOptions($parsedQuestion['options']) as $sortOrder => $option) {
+                $options = ($parsedQuestion['type'] ?? 'multiple_choice') === 'true_false'
+                    ? self::TRUE_FALSE_OPTIONS
+                    : $this->normalizeOptions($parsedQuestion['options']);
+
+                foreach ($options as $sortOrder => $option) {
+                    // is_correct é recalculado pelo model a partir do gabarito.
                     $question->options()->create([
                         'label' => $option['label'],
                         'text' => $option['text'],
-                        'is_correct' => $parsedQuestion['answer_key'] && strtolower($parsedQuestion['answer_key']) === strtolower($option['label']),
                         'sort_order' => $sortOrder + 1,
                     ]);
                 }
@@ -129,7 +141,7 @@ class QuestionSpreadsheetImporter
             ->all();
 
         if ($questions === []) {
-            throw new RuntimeException('A planilha não possui questões importáveis. Confira as colunas numero, enunciado e alternativas.');
+            throw new RuntimeException('A planilha não possui questões importáveis. Confira as colunas numero e enunciado, e preencha as alternativas (múltipla escolha) ou o gabarito CERTO/ERRADO (Certo/Errado).');
         }
 
         return $questions;
@@ -248,18 +260,24 @@ class QuestionSpreadsheetImporter
             ->values()
             ->all();
 
-        if ($options === []) {
+        $rawAnswerKey = $this->cell($row, $headers, ['gabarito', 'resposta', 'answer_key']);
+        $type = $this->questionType($this->cell($row, $headers, ['tipo', 'formato', 'type']), $options, $rawAnswerKey);
+
+        if ($type === null) {
             return null;
         }
 
         return [
             'number' => $number,
+            'type' => $type,
             'subject' => $this->cell($row, $headers, ['disciplina', 'materia']),
             'topic' => $this->cell($row, $headers, ['assunto', 'topico']),
             'subtopic' => $this->cell($row, $headers, ['subassunto', 'subtopico']),
             'statement' => $statement,
-            'options' => $options,
-            'answer_key' => $this->normalizeAnswerKey($this->cell($row, $headers, ['gabarito', 'resposta', 'answer_key'])),
+            'options' => $type === 'true_false' ? [] : $options,
+            'answer_key' => $type === 'true_false'
+                ? $this->normalizeTrueFalseAnswerKey($rawAnswerKey)
+                : $this->normalizeAnswerKey($rawAnswerKey),
             'commentary' => $this->cell($row, $headers, ['comentario', 'comentario explicativo', 'explicacao']),
             'source_reference' => $this->cell($row, $headers, ['referencia origem', 'referencia_origem', 'origem']),
             'review_notes' => $this->cell($row, $headers, ['observacoes revisao', 'observacoes_revisao', 'observacoes']),
@@ -331,6 +349,40 @@ class QuestionSpreadsheetImporter
         $normalized = Str::of($value)->trim()->lower()->ascii()->value();
 
         return in_array($normalized, ['a', 'b', 'c', 'd', 'e'], true) ? $normalized : null;
+    }
+
+    /**
+     * Decide o tipo da questão. A coluna "tipo" é opcional: sem ela, uma linha
+     * sem alternativas e com gabarito CERTO/ERRADO é tratada como Certo/Errado.
+     */
+    protected function questionType(?string $declaredType, array $options, ?string $rawAnswerKey): ?string
+    {
+        $declared = Str::of((string) $declaredType)->lower()->ascii()->replaceMatches('/[^a-z]+/', ' ')->squish()->value();
+
+        if (in_array($declared, ['certo errado', 'c e', 'ce', 'true false', 'verdadeiro falso', 'v f', 'vf'], true)) {
+            return 'true_false';
+        }
+
+        if ($options !== []) {
+            return 'multiple_choice';
+        }
+
+        if ($declared === '' && $this->normalizeTrueFalseAnswerKey($rawAnswerKey) !== null) {
+            return 'true_false';
+        }
+
+        return null;
+    }
+
+    protected function normalizeTrueFalseAnswerKey(?string $value): ?string
+    {
+        $normalized = Str::of((string) $value)->trim()->lower()->ascii()->replaceMatches('/[^a-z]/', '')->value();
+
+        return match ($normalized) {
+            'certo', 'c', 'verdadeiro', 'v' => 'certo',
+            'errado', 'e', 'falso', 'f' => 'errado',
+            default => null,
+        };
     }
 
     protected function normalizeHeader(string $value): string

@@ -187,6 +187,106 @@ TXT;
         ]);
     }
 
+    public function test_xlsx_import_accepts_certo_errado_questions_without_alternatives(): void
+    {
+        $bank = QuestionBank::query()->create([
+            'title' => 'Banco Quadrix',
+            'source_type' => 'xlsx',
+            'status' => 'draft',
+        ]);
+
+        $path = $this->createQuestionSpreadsheet([
+            ['numero', 'assunto', 'enunciado', 'gabarito', 'comentario'],
+            ['1', 'Crase', 'O uso da crase está correto em "vou à praia".', 'CERTO', 'Há fusão de preposição e artigo.'],
+            ['2', 'Crase', 'Usa-se crase antes de verbo.', 'Errado', 'Não se usa crase antes de verbo.'],
+            ['3', 'Crase', 'Questão sem gabarito ainda.', '', ''],
+        ]);
+
+        $batch = app(QuestionSpreadsheetImporter::class)->import($bank, $path);
+
+        $this->assertSame(2, $batch->questions_imported);
+
+        $certo = $bank->questions()->where('number', 1)->firstOrFail();
+        $this->assertSame('true_false', $certo->type);
+        $this->assertSame('certo', $certo->answer_key);
+        $this->assertSame('published', $certo->status);
+        $this->assertSame('Há fusão de preposição e artigo.', $certo->commentary);
+        $this->assertSame(
+            ['c' => true, 'e' => false],
+            $certo->options()->orderBy('sort_order')->pluck('is_correct', 'label')->all(),
+        );
+        $this->assertSame(['Certo', 'Errado'], $certo->options()->orderBy('sort_order')->pluck('text')->all());
+
+        $errado = $bank->questions()->where('number', 2)->firstOrFail();
+        $this->assertSame('errado', $errado->answer_key);
+        $this->assertSame(
+            ['c' => false, 'e' => true],
+            $errado->options()->orderBy('sort_order')->pluck('is_correct', 'label')->all(),
+        );
+
+        // Sem coluna "tipo" e sem gabarito não dá para saber o formato.
+        $this->assertNull($bank->questions()->where('number', 3)->first());
+    }
+
+    public function test_xlsx_import_mixes_multiple_choice_and_declared_certo_errado_questions(): void
+    {
+        $bank = QuestionBank::query()->create([
+            'title' => 'Banco misto',
+            'source_type' => 'xlsx',
+            'status' => 'draft',
+        ]);
+
+        $path = $this->createQuestionSpreadsheet([
+            ['numero', 'tipo', 'enunciado', 'alternativa_a', 'alternativa_b', 'gabarito'],
+            ['1', 'Múltipla escolha', 'Assinale a correta.', 'Alfa', 'Beta', 'B'],
+            ['2', 'Certo/Errado', 'Afirmação a julgar.', '', '', ''],
+            ['3', '', 'Outra afirmação.', '', '', 'E'],
+        ]);
+
+        app(QuestionSpreadsheetImporter::class)->import($bank, $path);
+
+        $multipleChoice = $bank->questions()->where('number', 1)->firstOrFail();
+        $this->assertSame('multiple_choice', $multipleChoice->type);
+        $this->assertSame('b', $multipleChoice->options()->where('is_correct', true)->value('label'));
+
+        $declared = $bank->questions()->where('number', 2)->firstOrFail();
+        $this->assertSame('true_false', $declared->type);
+        $this->assertNull($declared->answer_key);
+        $this->assertSame('review', $declared->status);
+        $this->assertSame(['c', 'e'], $declared->options()->orderBy('sort_order')->pluck('label')->all());
+
+        $inferred = $bank->questions()->where('number', 3)->firstOrFail();
+        $this->assertSame('true_false', $inferred->type);
+        $this->assertSame('errado', $inferred->answer_key);
+    }
+
+    public function test_certo_errado_answer_key_chosen_in_admin_marks_the_matching_option(): void
+    {
+        $bank = QuestionBank::query()->create([
+            'title' => 'Banco manual C/E',
+            'source_type' => 'manual',
+            'status' => 'published',
+        ]);
+        $question = Question::query()->create([
+            'question_bank_id' => $bank->id,
+            'number' => 1,
+            'statement' => 'Julgue o item.',
+            'type' => 'true_false',
+            'answer_key' => 'certo',
+            'status' => 'published',
+        ]);
+        $certo = $question->options()->create(['label' => 'c', 'text' => 'Certo', 'sort_order' => 1]);
+        $errado = $question->options()->create(['label' => 'e', 'text' => 'Errado', 'sort_order' => 2]);
+
+        $this->assertTrue($certo->fresh()->is_correct);
+        $this->assertFalse($errado->fresh()->is_correct);
+
+        $question->forceFill(['answer_key' => 'errado'])->save();
+
+        $this->assertFalse($certo->fresh()->is_correct);
+        $this->assertTrue($errado->fresh()->is_correct);
+    }
+
     public function test_question_import_relabels_duplicate_option_letters(): void
     {
         $bank = QuestionBank::query()->create([

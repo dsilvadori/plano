@@ -84,7 +84,7 @@ class Question extends Model
 
     public function syncCorrectOptionsFromAnswerKey(): void
     {
-        $answerKey = $this->normalizedAnswerKey();
+        $answerKey = $this->correctOptionLabel();
 
         if ($answerKey === null) {
             $this->options()->update(['is_correct' => false]);
@@ -106,6 +106,19 @@ class Question extends Model
         $answerKey = str($this->answer_key ?? '')->lower()->ascii()->squish()->value();
 
         return $answerKey !== '' ? $answerKey : null;
+    }
+
+    /**
+     * Rótulo da alternativa correta. Em questões Certo/Errado o gabarito é
+     * "certo"/"errado", mas as alternativas são rotuladas "c"/"e".
+     */
+    public function correctOptionLabel(): ?string
+    {
+        return match ($answerKey = $this->normalizedAnswerKey()) {
+            'certo' => 'c',
+            'errado' => 'e',
+            default => $answerKey,
+        };
     }
 
     public function imageUrls(): array
