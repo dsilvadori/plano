@@ -1,5 +1,23 @@
 @php
     $playerUrl = $lesson->player_url;
+    // Aula em texto não tem mídia: o conteúdo é a própria descrição, então o bloco de "Entrará em breve" não aparece.
+    $showMediaFrame = $lesson->type !== 'text';
+    // Escapa a descrição e transforma URLs em links clicáveis.
+    $linkifiedDescription = preg_replace_callback(
+        '~https?://[^\s<]+~i',
+        function (array $match): string {
+            $url = $match[0];
+            $trailing = '';
+
+            while ($url !== '' && str_contains('.,;:!?)', substr($url, -1))) {
+                $trailing = substr($url, -1).$trailing;
+                $url = substr($url, 0, -1);
+            }
+
+            return '<a href="'.$url.'" target="_blank" rel="noopener noreferrer" class="break-all font-semibold text-amber-200 underline hover:text-amber-100">'.$url.'</a>'.$trailing;
+        },
+        e((string) $lesson->description),
+    );
     $isCompleted = $progress->status === 'completed';
     $progressPercentage = (int) ($progressSummary['percentage'] ?? 0);
     $providerPriority = ['panda' => 1, 'manual' => 2];
@@ -396,6 +414,7 @@
                 </div>
             @endif
 
+            @if ($showMediaFrame)
             <div id="lesson-video-frame" class="lesson-video-frame">
                 @if ($playerUrl && in_array($lesson->type, ['video', 'mixed'], true))
                     <iframe
@@ -423,8 +442,9 @@
                     </div>
                 @endif
             </div>
+            @endif
 
-            <div class="mt-6 flex min-w-0 flex-col gap-4 rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-5 lg:flex-row lg:items-start lg:justify-between">
+            <div class="@if ($showMediaFrame) mt-6 @endif flex min-w-0 flex-col gap-4 rounded-3xl border border-white/10 bg-white/5 p-4 sm:p-5 lg:flex-row lg:items-start lg:justify-between">
                 <div class="min-w-0">
                     <div class="flex flex-wrap gap-2">
                         <span class="rounded-full border border-sky-400/20 bg-sky-400/10 px-3 py-1 text-xs font-semibold text-sky-100">{{ match ($lesson->type) {
@@ -441,7 +461,7 @@
                     </div>
 
                     @if ($lesson->description && $lesson->description !== 'Aula importada por planilha.')
-                        <p class="mt-4 text-sm leading-6 text-slate-300">{{ $lesson->description }}</p>
+                        <p class="mt-4 break-words text-sm leading-6 text-slate-300">{!! $linkifiedDescription !!}</p>
                     @endif
                     @if (! $canDownloadMaterial)
                         <p class="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/10 px-4 py-3 text-xs text-amber-100">

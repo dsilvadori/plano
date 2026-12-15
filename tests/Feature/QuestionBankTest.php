@@ -1306,11 +1306,36 @@ XML);
             'status' => 'published',
         ]);
 
+        // A mesma aula também está num módulo antigo, de fora deste curso, com bancos de outro assunto.
+        $foreignModule = CourseModule::factory()->create([
+            'course_id' => null,
+            'name' => 'Legislação',
+            'type' => 'basic',
+        ]);
+        $lesson->modules()->syncWithoutDetaching([$foreignModule->id]);
+        $foreignBank = QuestionBank::query()->create([
+            'title' => 'Lei de Acesso à Informação',
+            'source_type' => 'pdf',
+            'status' => 'published',
+        ]);
+        $foreignBank->modules()->syncWithoutDetaching($foreignModule->id);
+        Question::query()->create([
+            'question_bank_id' => $foreignBank->id,
+            'number' => 1,
+            'topic' => 'Legislação',
+            'statement' => 'Questão de legislação.',
+            'type' => 'multiple_choice',
+            'answer_key' => 'a',
+            'status' => 'published',
+        ]);
+
         $this->actingAs($student)
             ->get(route('courses.lessons.show', [$course->slug, $lesson]))
             ->assertOk()
             ->assertSee('Resolver questões: Banco geral de Português')
             ->assertSee('module_id='.$module->id, false)
-            ->assertDontSee('lesson_id='.$lesson->id, false);
+            ->assertDontSee('lesson_id='.$lesson->id, false)
+            ->assertDontSee('Resolver questões: Lei de Acesso à Informação')
+            ->assertDontSee('module_id='.$foreignModule->id, false);
     }
 }

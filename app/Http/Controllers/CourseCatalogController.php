@@ -1783,11 +1783,27 @@ class CourseCatalogController extends Controller
 
     protected function questionLinksForLesson(User $user, Course $course, Lesson $lesson): Collection
     {
-        $moduleIds = collect([$lesson->course_module_id])
+        $lessonModuleIds = collect([$lesson->course_module_id])
             ->merge($lesson->modules()->pluck('course_modules.id'))
             ->filter()
             ->unique()
             ->values();
+
+        // A mesma aula pode estar em módulos de vários cursos (inclusive módulos antigos, sem curso).
+        // Os bancos "do módulo" só podem vir de módulos deste curso; senão, uma aula de Arquivologia
+        // herda os bancos de Legislação de outro módulo onde ela também aparece.
+        $moduleIds = $lessonModuleIds->isEmpty()
+            ? collect()
+            : CourseModule::query()
+                ->whereIn('id', $lessonModuleIds)
+                ->where(function (Builder $query) use ($course): void {
+                    $query
+                        ->where('course_id', $course->id)
+                        ->orWhereHas('courses', fn (Builder $query) => $query->whereKey($course->id))
+                        ->orWhereHas('studyTracks', fn (Builder $query) => $query->where('course_id', $course->id))
+                        ->orWhereHas('tracks.courses', fn (Builder $query) => $query->whereKey($course->id));
+                })
+                ->pluck('id');
 
         $lessonBanks = $this->publishedQuestionBanks()
             ->whereHas('lessons', fn (Builder $query) => $query->whereKey($lesson->id))
