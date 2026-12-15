@@ -93,6 +93,25 @@ class CourseTrackLessonScopeTest extends TestCase
         $this->assertTrue($course->is($resolver->courseForProduct('  OFICIAL de administracao ')));
     }
 
+    public function test_text_lesson_hides_media_placeholder_and_links_urls_in_description(): void
+    {
+        [$courseA, , $lessonA, $lessonB] = $this->sharedTrackFixture();
+        $student = User::factory()->create(['role' => 'student']);
+        $student->courses()->attach($courseA, ['source' => 'manual']);
+
+        $lessonA->update([
+            'type' => 'text',
+            'description' => 'Participe do grupo https://chat.whatsapp.com/ABC?s=cl&p=a. <b>oi</b>',
+        ]);
+
+        $this->actingAs($student)
+            ->get(route('courses.lessons.show', [$courseA->slug, $lessonA]))
+            ->assertOk()
+            ->assertDontSee('Entrará em breve')
+            ->assertSee('<a href="https://chat.whatsapp.com/ABC?s=cl&amp;p=a" target="_blank"', false)
+            ->assertSee('</a>. &lt;b&gt;oi&lt;/b&gt;', false);
+    }
+
     protected function sharedTrackFixture(): array
     {
         $courseA = Course::factory()->create([
