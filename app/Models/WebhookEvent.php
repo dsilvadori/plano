@@ -2,16 +2,20 @@
 
 namespace App\Models;
 
+use Database\Factories\WebhookEventFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class WebhookEvent extends Model
 {
-    /** @use HasFactory<\Database\Factories\WebhookEventFactory> */
+    /** @use HasFactory<WebhookEventFactory> */
     use HasFactory;
 
     protected $fillable = [
         'provider',
+        'webhook_endpoint_id',
+        'crm_contact_id',
         'event_id',
         'event_type',
         'status',
@@ -24,4 +28,14 @@ class WebhookEvent extends Model
         'payload' => 'array',
         'processed_at' => 'datetime',
     ];
+
+    public function endpoint(): BelongsTo
+    {
+        return $this->belongsTo(WebhookEndpoint::class, 'webhook_endpoint_id');
+    }
+
+    public function crmContact(): BelongsTo
+    {
+        return $this->belongsTo(CrmContact::class);
+    }
 }

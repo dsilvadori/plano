@@ -6,6 +6,7 @@ use App\Http\Controllers\CommunityProfileController;
 use App\Http\Controllers\CourseCatalogController;
 use App\Http\Controllers\CourseTrialController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\IntegrationWebhookController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicStorageController;
 use App\Http\Controllers\QuestionBankController;
@@ -27,6 +28,10 @@ Route::get('/', function () {
 Route::post('/webhooks/tutory/{secret?}', TutoryWebhookController::class)
     ->where('secret', '[^/]+')
     ->name('webhooks.tutory');
+
+Route::post('/webhooks/in/{token}', IntegrationWebhookController::class)
+    ->where('token', '[A-Za-z0-9]+')
+    ->name('webhooks.endpoint');
 
 Route::middleware('auth')->group(function () {
     Route::post('/admin/users/{user}/impersonate', [UserImpersonationController::class, 'start'])
