@@ -53,6 +53,7 @@ class UserEmailUniquenessTest extends TestCase
             'email' => 'JOAO@EMAIL.COM',
             'password' => 'password',
             'role' => 'student',
+            'last_login_at' => now()->subMonth(),
             'created_at' => now(),
             'updated_at' => now(),
         ]);

@@ -92,7 +92,7 @@ class CourseAccessExpirationTest extends TestCase
     {
         Notification::fake();
         $this->freezeSecond();
-        $student = User::factory()->create(['email' => 'aluno@example.com', 'role' => 'student']);
+        $student = User::factory()->create(['email' => 'aluno@example.com', 'role' => 'student', 'last_login_at' => now()->subMonth()]);
         $course = Course::factory()->create(['name' => 'Gabaritando Contagem - Assistente Administrativo', 'tutory_product_id' => 'cont']);
         $student->courses()->attach($course->id, ['source' => 'tutory', 'expires_at' => now()->subDay()]);
 

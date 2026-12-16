@@ -114,6 +114,7 @@ class TutoryWebhookTest extends TestCase
             'name' => 'João da Silva',
             'email' => 'joao@email.com',
             'role' => 'student',
+            'last_login_at' => now()->subMonth(),
         ]);
 
         $course = Course::factory()->create([
