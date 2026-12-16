@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Notifications\CourseAccessGrantedNotification;
 use App\Notifications\ResetPasswordNotification;
 use App\Notifications\SetPasswordNotification;
+use App\Notifications\SubscriptionActivatedNotification;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
@@ -347,6 +348,11 @@ class User extends Authenticatable implements FilamentUser
     /**
      * @param  Collection<int, Course>  $courses
      */
+    public function sendSubscriptionActivatedNotification(): void
+    {
+        $this->notify(new SubscriptionActivatedNotification);
+    }
+
     public function sendCourseAccessGrantedNotification(Collection $courses): void
     {
         $this->notify(new CourseAccessGrantedNotification($courses));

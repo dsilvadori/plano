@@ -10,6 +10,7 @@ use App\Models\WebhookEndpoint;
 use App\Models\WebhookEvent;
 use App\Support\CrmStatus;
 use App\Webhooks\PurchaseEvent;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
@@ -27,6 +28,18 @@ class PurchaseWebhookProcessor
     ) {}
 
     public function process(string $provider, array $payload, PurchaseEvent $purchase, ?WebhookEndpoint $endpoint = null): WebhookEvent
+    {
+        // A Greenn manda venda e contrato do mesmo pagamento no mesmo instante. Se outra requisição
+        // gravou o mesmo evento/contato primeiro, a chave única estoura: tenta de novo, e aí o
+        // evento já processado é tratado como duplicado (sem erro 500 para a plataforma).
+        try {
+            return $this->processOnce($provider, $payload, $purchase, $endpoint);
+        } catch (UniqueConstraintViolationException) {
+            return $this->processOnce($provider, $payload, $purchase, $endpoint);
+        }
+    }
+
+    protected function processOnce(string $provider, array $payload, PurchaseEvent $purchase, ?WebhookEndpoint $endpoint): WebhookEvent
     {
         $sendAccessNotification = null;
 
@@ -87,6 +100,7 @@ class PurchaseWebhookProcessor
         $previousUser = User::findByEmail($purchase->email());
         $existingUser = $previousUser !== null;
         $wasSubscriber = (bool) $previousUser?->isSubscriber();
+        $hadActiveSubscription = (bool) $previousUser?->hasActiveSubscription();
 
         $user = $this->upsertUser(
             studentData: $purchase->customer,
@@ -130,10 +144,16 @@ class PurchaseWebhookProcessor
             $warning = $this->visibilityWarning($courses, $purchase->productName, $purchase->productId);
         }
 
-        if (($user->isStudent() || $user->isSubscriber()) && ! $existingUser) {
+        $hasAccessRole = $user->isStudent() || $user->isSubscriber();
+
+        // Quem nunca entrou na plataforma (novo, ou cadastrado antes sem nunca ter criado a senha)
+        // recebe o link de primeiro acesso; quem já usa recebe o aviso do que foi liberado.
+        if ($hasAccessRole && (! $existingUser || $user->last_login_at === null)) {
             $sendAccessNotification = fn () => $user->sendSetPasswordNotification(
                 Password::broker('first_access')->createToken($user),
             );
+        } elseif ($user->isSubscriber() && ! $hadActiveSubscription) {
+            $sendAccessNotification = fn () => $user->sendSubscriptionActivatedNotification();
         } elseif ($user->isStudent() && $linkedCourses->isNotEmpty()) {
             $sendAccessNotification = fn () => $user->sendCourseAccessGrantedNotification($linkedCourses);
         }

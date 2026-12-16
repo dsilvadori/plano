@@ -8,9 +8,12 @@ use App\Models\StudentCourse;
 use App\Models\User;
 use App\Models\WebhookEndpoint;
 use App\Models\WebhookEvent;
+use App\Notifications\CourseAccessGrantedNotification;
 use App\Notifications\SetPasswordNotification;
+use App\Notifications\SubscriptionActivatedNotification;
 use App\Support\CrmStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -219,6 +222,75 @@ class GreennWebhookTest extends TestCase
         // Repetição do mesmo pagamento não estende de novo.
         $this->send($this->salePayload('paid', $recurring + ['sale' => ['id' => 98766]]))->assertOk();
         $this->assertSame('2027-03-10', $user->fresh()->access_expires_at->toDateString());
+    }
+
+    protected function subscriptionPayload(int $saleId = 98765): array
+    {
+        return $this->salePayload('paid', [
+            'sale' => ['id' => $saleId],
+            'product' => ['name' => 'Vencendo Concursos — Assinatura Premium Recorrente', 'type' => 'SUBSCRIPTION'],
+        ]);
+    }
+
+    public function test_existing_user_who_never_logged_in_gets_first_access_email(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create(['email' => 'ana@email.com', 'role' => 'subscriber', 'access_expires_at' => now()->subDay(), 'last_login_at' => null]);
+
+        $this->send($this->subscriptionPayload())->assertOk();
+
+        Notification::assertSentTo($user, SetPasswordNotification::class);
+        $this->assertTrue($user->fresh()->hasActiveSubscription());
+    }
+
+    public function test_logged_in_user_gets_subscription_activated_email_only_on_activation(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create(['email' => 'ana@email.com', 'role' => 'student', 'last_login_at' => now()->subWeek()]);
+
+        $this->send($this->subscriptionPayload())->assertOk();
+
+        $this->assertTrue($user->fresh()->isSubscriber());
+        Notification::assertSentToTimes($user, SubscriptionActivatedNotification::class, 1);
+        Notification::assertNotSentTo($user, SetPasswordNotification::class);
+
+        // Renovação do mês seguinte, com a assinatura em dia: sem e-mail.
+        $this->send($this->subscriptionPayload(98766))->assertOk();
+        Notification::assertSentToTimes($user, SubscriptionActivatedNotification::class, 1);
+    }
+
+    public function test_logged_in_student_buying_new_course_gets_course_email(): void
+    {
+        Notification::fake();
+        $this->course();
+        $user = User::factory()->create(['email' => 'ana@email.com', 'role' => 'student', 'last_login_at' => now()->subWeek()]);
+
+        $this->send($this->salePayload())->assertOk();
+
+        Notification::assertSentTo($user, CourseAccessGrantedNotification::class);
+        Notification::assertNotSentTo($user, SetPasswordNotification::class);
+    }
+
+    public function test_simultaneous_request_hitting_unique_key_is_retried_instead_of_500(): void
+    {
+        Notification::fake();
+        $this->course();
+        $raced = false;
+
+        // Simula a requisição "irmã" (venda x contrato) gravando o mesmo contato no meio do caminho.
+        CrmContact::creating(function (CrmContact $contact) use (&$raced): void {
+            if (! $raced) {
+                $raced = true;
+                DB::table('crm_contacts')->insert(['email' => $contact->email, 'follow_up_status' => 'new', 'created_at' => now(), 'updated_at' => now()]);
+            }
+        });
+
+        $this->send($this->salePayload())->assertOk()->assertJson(['status' => 'processed']);
+
+        $this->assertTrue($raced);
+        $this->assertSame(1, WebhookEvent::count());
+        $this->assertSame(1, CrmContact::count());
+        $this->assertNotNull(User::findByEmail('ana@email.com'));
     }
 
     public function test_new_endpoint_gets_unique_token_slug_and_guessed_driver(): void
