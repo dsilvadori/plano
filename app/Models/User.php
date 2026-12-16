@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -117,17 +118,17 @@ class User extends Authenticatable implements FilamentUser
     }
 
     /**
-     * Renova a assinatura para 1 ano a partir de agora, sem encurtar o prazo atual.
+     * Renova a assinatura até $until (padrão: 1 ano a partir de agora), sem encurtar o prazo atual.
      * Quem acabou de virar assinante sempre recebe o prazo; um assinante que o admin
      * deixou sem prazo continua sem prazo.
      */
-    public function renewSubscriberAccess(bool $wasSubscriber): void
+    public function renewSubscriberAccess(bool $wasSubscriber, ?Carbon $until = null): void
     {
         if ($wasSubscriber && $this->access_expires_at === null) {
             return;
         }
 
-        $renewed = StudentCourse::defaultExpiration();
+        $renewed = $until ?? StudentCourse::defaultExpiration();
 
         if ($this->access_expires_at === null || $renewed->greaterThan($this->access_expires_at)) {
             $this->forceFill(['access_expires_at' => $renewed])->save();

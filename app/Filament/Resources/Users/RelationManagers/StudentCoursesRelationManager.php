@@ -59,7 +59,7 @@ class StudentCoursesRelationManager extends RelationManager
                         'tutory' => 'Tutory',
                         'manual' => 'Manual',
                         'import' => 'Planilha',
-                        default => (string) $state,
+                        default => str((string) $state)->headline()->toString(),
                     }),
                 TextColumn::make('created_at')
                     ->label('Liberado em')
