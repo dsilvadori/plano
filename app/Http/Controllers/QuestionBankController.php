@@ -14,7 +14,6 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 
 class QuestionBankController extends Controller
@@ -55,7 +54,6 @@ class QuestionBankController extends Controller
         // Todo caderno publicado fica disponível para qualquer aluno: quem escolhe o que
         // resolver é o próprio aluno, pelos filtros (matéria, assunto, banca, concurso...).
         $banks = QuestionBank::query()
-            ->with(['modules', 'tracks', 'lessons'])
             ->where('status', 'published')
             ->whereHas('questions', fn ($query) => $query->where('status', 'published'))
             ->get();
@@ -63,23 +61,14 @@ class QuestionBankController extends Controller
         $entries = $catalog->entries($user, $banks);
         $filtered = $catalog->sort($catalog->filter($entries, $filters), $filters['ordem'])->values();
 
-        $perPage = 24;
-        $page = max(1, $request->integer('page', 1));
-        $paginator = new LengthAwarePaginator(
-            $filtered->forPage($page, $perPage)->values(),
-            $filtered->count(),
-            $perPage,
-            $page,
-            ['path' => $request->url(), 'query' => array_filter($request->query(), fn ($value, $key) => $key !== 'page' && filled($value), ARRAY_FILTER_USE_BOTH)],
-        );
-
         $activeFilters = collect($filters)
             ->except('ordem')
             ->filter(fn ($value) => filled($value));
 
         return view('dashboard.questions.index', [
             'showExamBoard' => $showExamBoard,
-            'entries' => $paginator,
+            'groups' => $catalog->group($filtered),
+            'resultsCount' => $filtered->count(),
             'filters' => $filters,
             'activeFilters' => $activeFilters,
             'facets' => $catalog->facets($entries, $filters['materia']),

@@ -192,8 +192,49 @@ class QuestionBankCatalog
                 fn (array $a, array $b) => ($a['accuracy'] ?? 101) <=> ($b['accuracy'] ?? 101),
                 fn (array $a, array $b) => $byTitle($a) <=> $byTitle($b),
             ]),
-            default => $entries->sortBy($byTitle),
+            // Ordem natural: "2 - ..." antes de "10 - ...".
+            default => $entries->sort(fn (array $a, array $b) => strnatcmp($byTitle($a), $byTitle($b))),
         };
+    }
+
+    /**
+     * Agrupa os cadernos (já filtrados e ordenados) por matéria e, dentro dela, por assunto.
+     * Cada grupo traz os totais do aluno para o resumo da matéria.
+     *
+     * @param  Collection<int, array<string, mixed>>  $entries
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function group(Collection $entries): Collection
+    {
+        $groupKey = fn (?string $value, string $fallback): string => QuestionTaxonomy::key($value ?? '') ?: '~'.$fallback;
+
+        return $entries
+            ->groupBy(fn (array $entry) => $groupKey($entry['subjects']->first(), 'outras materias'))
+            ->map(function (Collection $subjectEntries): array {
+                $answered = $subjectEntries->sum('answered');
+                $total = $subjectEntries->sum('total');
+
+                return [
+                    'subject' => $subjectEntries->first()['subjects']->first() ?? 'Outras matérias',
+                    'banks' => $subjectEntries->count(),
+                    'total' => $total,
+                    'answered' => $answered,
+                    'wrong' => $subjectEntries->sum('wrong'),
+                    'progress' => $total > 0 ? (int) round(($answered / $total) * 100) : 0,
+                    'accuracy' => $answered > 0 ? (int) round(($subjectEntries->sum('correct') / $answered) * 100) : null,
+                    'topics' => $subjectEntries
+                        ->groupBy(fn (array $entry) => QuestionTaxonomy::key($entry['topics']->first() ?? '') ?: '~outros assuntos')
+                        ->map(fn (Collection $topicEntries, string $key) => [
+                            'key' => $key,
+                            'topic' => $topicEntries->first()['topics']->first() ?? 'Outros assuntos',
+                            'entries' => $topicEntries->values(),
+                        ])
+                        ->sortKeys(SORT_NATURAL)
+                        ->values(),
+                ];
+            })
+            ->sortKeys(SORT_NATURAL)
+            ->values();
     }
 
     /**

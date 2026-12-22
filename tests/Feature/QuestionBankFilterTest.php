@@ -99,6 +99,32 @@ class QuestionBankFilterTest extends TestCase
             ->assertDontSee('Crase e regência');
     }
 
+    public function test_index_groups_banks_by_subject_and_then_by_topic_in_natural_order(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        $this->bank('10 - Crase avançada', [['Língua Portuguesa', 'Crase']]);
+        $this->bank('2 - Crase básica', [['Língua Portuguesa (Português)', 'Crase']]);
+        $this->bank('1 - Substantivo', [['Língua Portuguesa', 'Classes de Palavras']]);
+        $this->bank('Porcentagem I', [['Matemática', 'Porcentagem']]);
+
+        $html = $this->actingAs($student)
+            ->get(route('questions.index'))
+            ->assertOk()
+            ->assertSee('data-question-subject="lingua portuguesa"', false)
+            ->assertSee('data-question-subject="matematica"', false)
+            ->assertSeeInOrder(['Língua Portuguesa', 'Classes de Palavras', '1 - Substantivo', 'Crase', '2 - Crase básica', '10 - Crase avançada', 'Matemática', 'Porcentagem I'])
+            ->getContent();
+
+        // Sem filtro, as matérias começam recolhidas; com filtro, abertas.
+        $this->assertDoesNotMatchRegularExpression('/data-question-subject="matematica"\s+open/', $html);
+
+        $filtered = $this->actingAs($student)
+            ->get(route('questions.index', ['materia' => 'Matemática']))
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/data-question-subject="matematica"\s+open/', $filtered);
+    }
+
     public function test_index_search_matches_topics_and_exam_metadata(): void
     {
         config(['questions.show_exam_board' => true]);
