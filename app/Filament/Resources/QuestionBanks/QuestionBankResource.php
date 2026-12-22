@@ -9,7 +9,9 @@ use App\Models\CourseModule;
 use App\Models\CourseModuleTrack;
 use App\Models\Lesson;
 use App\Models\QuestionBank;
+use App\Services\QuestionJsonTransfer;
 use BackedEnum;
+use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -23,6 +25,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 
 class QuestionBankResource extends Resource
 {
@@ -181,6 +184,10 @@ class QuestionBankResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
+                    BulkAction::make('exportJson')
+                        ->label('Exportar JSON')
+                        ->icon('heroicon-o-arrow-down-tray')
+                        ->action(fn (EloquentCollection $records, QuestionJsonTransfer $transfer) => ListQuestionBanks::download($transfer->exportToJson($records))),
                     DeleteBulkAction::make(),
                 ]),
             ]);

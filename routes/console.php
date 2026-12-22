@@ -16,6 +16,7 @@ use App\Services\LessonCourseLinker;
 use App\Services\LessonDuplicateMerger;
 use App\Services\LessonFolderDuplicateMerger;
 use App\Services\PandaVideoClient;
+use App\Services\QuestionJsonTransfer;
 use App\Services\QuestionPdfImporter;
 use App\Services\StudyPlanGenerator;
 use App\Support\LessonTitleNormalizer;
@@ -989,3 +990,27 @@ Artisan::command('panda:prune-direct-uploads {--hours= : Idade mínima, em horas
 })->purpose('Remove vídeos temporários de upload direto ao Panda que ficaram para trás');
 
 \Illuminate\Support\Facades\Schedule::command('panda:prune-direct-uploads')->dailyAt('03:30');
+
+Artisan::command('questions:export-json {path : Caminho do arquivo JSON a gerar} {--bank-id=* : Exporta só estes cadernos}', function (QuestionJsonTransfer $transfer, string $path) {
+    $ids = collect($this->option('bank-id'))->map(fn ($id) => (int) $id)->filter()->all();
+    $banks = $ids === [] ? null : QuestionBank::query()->whereKey($ids)->orderBy('title')->get();
+
+    file_put_contents($path, $transfer->exportToJson($banks));
+
+    $this->info('Questões exportadas para '.$path.'.');
+
+    return 0;
+})->purpose('Exporta cadernos de questões (com alternativas, gabarito e comentário) para JSON');
+
+Artisan::command('questions:import-json {path : Arquivo JSON a importar} {--publish : Publica os cadernos importados}', function (QuestionJsonTransfer $transfer, string $path) {
+    $summary = $transfer->importFile($path, (bool) $this->option('publish'));
+
+    $this->info("Cadernos: {$summary['banks_created']} novo(s), {$summary['banks_updated']} atualizado(s).");
+    $this->info("Questões: {$summary['questions_created']} nova(s), {$summary['questions_updated']} atualizada(s).");
+
+    foreach ($summary['skipped'] as $skipped) {
+        $this->warn('Ignorada: '.$skipped);
+    }
+
+    return 0;
+})->purpose('Importa questões de um JSON (formato exportado ou lista de questões) sem apagar as existentes');
