@@ -1221,6 +1221,29 @@ class StudyPlanGenerator
             ['specific', 'complementary'],
         ];
 
+        $singleGroupPair = $this->singleRemainingGroupModulePair($dailyGroups, $typeQueues, $typePointers, $lessonStates);
+
+        if ($singleGroupPair) {
+            return $this->createSingleGroupPairTheoryItems(
+                $plan,
+                $date,
+                $weekNumber,
+                $dayKey,
+                $theoryBudget,
+                $blockNumber,
+                $sortOrder,
+                $typeQueues,
+                $typePointers,
+                $typeRotationIndex,
+                $lastSubjectsByType,
+                $lessonStates,
+                $remainingByModule,
+                $completedModules,
+                $createdBlocks,
+                $singleGroupPair,
+            );
+        }
+
         foreach ($dailyGroups as $index => $preferredTypes) {
             $preferredTypes = $this->orderedRemainingTheoryTypes($preferredTypes, $typeQueues, $typePointers, $lessonStates);
             $remainingBudget = $theoryBudget - $allocated;
@@ -1288,6 +1311,124 @@ class StudyPlanGenerator
         return $allocated;
     }
 
+    /**
+     * Quando só um grupo diário (básicas ou específicas/complementares) ainda tem teoria,
+     * o dia é dividido entre duas matérias diferentes desse grupo, em vez de um bloco único
+     * da mesma matéria. Ex.: cursos com todas as matérias cadastradas como básicas.
+     *
+     * @return array{0: CourseModule, 1: CourseModule}|null
+     */
+    protected function singleRemainingGroupModulePair(array $dailyGroups, array $typeQueues, array $typePointers, array $lessonStates): ?array
+    {
+        $remainingGroups = collect($dailyGroups)
+            ->filter(fn (array $types) => $this->hasRemainingTheoryTypes($types, $typeQueues, $typePointers, $lessonStates))
+            ->values();
+
+        if ($remainingGroups->count() !== 1) {
+            return null;
+        }
+
+        $types = $this->orderedRemainingTheoryTypes($remainingGroups->first(), $typeQueues, $typePointers, $lessonStates);
+        $modulesByType = collect($types)
+            ->mapWithKeys(fn (string $type) => [
+                $type => $this->remainingTheoryModules($typeQueues[$type] ?? collect(), $typePointers[$type] ?? 0, $lessonStates),
+            ]);
+
+        $primary = $modulesByType->first()?->first();
+
+        if (! $primary) {
+            return null;
+        }
+
+        $primarySubject = $this->moduleSubject($primary);
+        $isOtherSubject = fn (CourseModule $module): bool => $module->id !== $primary->id
+            && $this->moduleSubject($module) !== $primarySubject;
+
+        // Prefere outro tipo do grupo (específica + complementar); senão, a próxima matéria do mesmo tipo.
+        $secondary = $modulesByType->skip(1)->flatten(1)->first($isOtherSubject)
+            ?? $modulesByType->flatten(1)->first($isOtherSubject);
+
+        return $secondary ? [$primary, $secondary] : null;
+    }
+
+    protected function createSingleGroupPairTheoryItems(
+        StudyPlan $plan,
+        Carbon $date,
+        int $weekNumber,
+        string $dayKey,
+        int $theoryBudget,
+        int &$blockNumber,
+        int &$sortOrder,
+        array $typeQueues,
+        array &$typePointers,
+        int &$typeRotationIndex,
+        array &$lastSubjectsByType,
+        array &$lessonStates,
+        array &$remainingByModule,
+        array &$completedModules,
+        int &$createdBlocks,
+        array $modulePair,
+    ): int {
+        [$primary, $secondary] = $modulePair;
+
+        $primaryMinimum = $this->minimumTheoryBlockMinutesForModule($primary, $lessonStates, $remainingByModule);
+        $secondaryMinimum = $this->minimumTheoryBlockMinutesForModule($secondary, $lessonStates, $remainingByModule);
+        $primaryBudget = min(
+            $theoryBudget,
+            max($primaryMinimum, min((int) floor($theoryBudget / 2), $theoryBudget - $secondaryMinimum), 15),
+        );
+
+        $allocated = $this->createInterleavedStudyItem(
+            $plan, $date, $weekNumber, $dayKey, $primaryBudget, $blockNumber, $sortOrder,
+            $typeQueues, $typePointers, $typeRotationIndex, $lastSubjectsByType, $lessonStates,
+            $remainingByModule, $completedModules, null, $primary,
+        );
+
+        if ($allocated <= 0 && $primaryBudget < $theoryBudget) {
+            $allocated = $this->createInterleavedStudyItem(
+                $plan, $date, $weekNumber, $dayKey, $theoryBudget, $blockNumber, $sortOrder,
+                $typeQueues, $typePointers, $typeRotationIndex, $lastSubjectsByType, $lessonStates,
+                $remainingByModule, $completedModules, null, $primary,
+            );
+        }
+
+        if ($allocated <= 0) {
+            return 0;
+        }
+
+        $createdBlocks++;
+        $blockNumber++;
+
+        $secondaryAllocated = $theoryBudget - $allocated > 0
+            ? $this->createInterleavedStudyItem(
+                $plan, $date, $weekNumber, $dayKey, $theoryBudget - $allocated, $blockNumber, $sortOrder,
+                $typeQueues, $typePointers, $typeRotationIndex, $lastSubjectsByType, $lessonStates,
+                $remainingByModule, $completedModules, null, $secondary, false,
+            )
+            : 0;
+
+        if ($secondaryAllocated > 0) {
+            $allocated += $secondaryAllocated;
+            $createdBlocks++;
+            $blockNumber++;
+        }
+
+        return $allocated;
+    }
+
+    protected function minimumTheoryBlockMinutesForModule(CourseModule $module, array $lessonStates, array $remainingByModule): int
+    {
+        $state = $lessonStates[$module->id] ?? null;
+        $index = (int) ($state['index'] ?? 0);
+        $lessonMinutes = (int) (($state['lessons'] ?? [])[$index]['minutes'] ?? 0);
+
+        if ($lessonMinutes > 0) {
+            return $lessonMinutes;
+        }
+
+        return min(60, max(15, (int) ($remainingByModule[$module->id] ?? $module->workload_minutes)));
+    }
+
     protected function orderedRemainingTheoryTypes(array $types, array $typeQueues, array $typePointers, array $lessonStates): array
     {
         return collect($types)
@@ -1308,6 +1449,18 @@ class StudyPlanGenerator
 
     protected function minimumDailyPairTheoryMinutes(array $typeQueues, array $typePointers, array $lessonStates, array $remainingByModule): int
     {
+        $singleGroupPair = $this->singleRemainingGroupModulePair(
+            [['basic'], ['specific', 'complementary']],
+            $typeQueues,
+            $typePointers,
+            $lessonStates,
+        );
+
+        if ($singleGroupPair) {
+            return $this->minimumTheoryBlockMinutesForModule($singleGroupPair[0], $lessonStates, $remainingByModule)
+                + $this->minimumTheoryBlockMinutesForModule($singleGroupPair[1], $lessonStates, $remainingByModule);
+        }
+
         if (
             ! $this->hasRemainingTheoryTypes(['basic'], $typeQueues, $typePointers, $lessonStates)
             || ! $this->hasRemainingTheoryTypes(['specific', 'complementary'], $typeQueues, $typePointers, $lessonStates)
@@ -1328,16 +1481,7 @@ class StudyPlanGenerator
                 continue;
             }
 
-            $state = $lessonStates[$module->id] ?? null;
-            $index = (int) ($state['index'] ?? 0);
-            $lessons = $state['lessons'] ?? [];
-            $lessonMinutes = (int) ($lessons[$index]['minutes'] ?? 0);
-
-            if ($lessonMinutes > 0) {
-                return $lessonMinutes;
-            }
-
-            return min(60, max(15, (int) ($remainingByModule[$module->id] ?? $module->workload_minutes)));
+            return $this->minimumTheoryBlockMinutesForModule($module, $lessonStates, $remainingByModule);
         }
 
         return 0;
@@ -1442,10 +1586,14 @@ class StudyPlanGenerator
         array &$remainingByModule,
         array &$completedModules,
         ?array $preferredTypes = null,
+        ?CourseModule $forcedModule = null,
+        bool $advancePointer = true,
     ): int {
-        [$type, $module] = $preferredTypes
-            ? $this->resolveCurrentTheoryModuleFromTypes($preferredTypes, $typeQueues, $typePointers, $typeRotationIndex, $lastSubjectsByType, $lessonStates)
-            : $this->resolveCurrentTheoryModule($typeQueues, $typePointers, $typeRotationIndex, $lastSubjectsByType, $lessonStates);
+        [$type, $module] = match (true) {
+            $forcedModule !== null => [$this->normalizeModuleType($forcedModule->type), $forcedModule],
+            $preferredTypes !== null => $this->resolveCurrentTheoryModuleFromTypes($preferredTypes, $typeQueues, $typePointers, $typeRotationIndex, $lastSubjectsByType, $lessonStates),
+            default => $this->resolveCurrentTheoryModule($typeQueues, $typePointers, $typeRotationIndex, $lastSubjectsByType, $lessonStates),
+        };
 
         if (! $module || ! $type) {
             return 0;
@@ -1485,11 +1633,13 @@ class StudyPlanGenerator
             $completedModules[] = $module->name;
         }
 
-        $typePointers[$type] = $this->nextTheoryPointer(
-            $typeQueues[$type] ?? collect(),
-            $module,
-            (bool) ($lessonBlock['completed_module'] ?? false),
-        );
+        if ($advancePointer) {
+            $typePointers[$type] = $this->nextTheoryPointer(
+                $typeQueues[$type] ?? collect(),
+                $module,
+                (bool) ($lessonBlock['completed_module'] ?? false),
+            );
+        }
 
         return $estimatedMinutes;
     }

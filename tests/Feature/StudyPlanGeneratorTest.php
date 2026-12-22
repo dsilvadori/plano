@@ -1609,6 +1609,52 @@ class StudyPlanGeneratorTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_generator_splits_the_day_between_two_subjects_when_course_only_has_basic_modules(): void
+    {
+        $course = Course::factory()->create();
+        $student = User::factory()->create();
+        $student->courses()->attach($course, ['source' => 'manual']);
+
+        foreach (['Português', 'Matemática', 'Informática', 'Conhecimentos Específicos'] as $index => $subject) {
+            CourseModule::factory()->create([
+                'course_id' => $course->id,
+                'name' => $subject,
+                'type' => 'basic',
+                'lessons' => collect(range(1, 12))
+                    ->map(fn (int $number) => ['name' => $subject.' aula '.$number, 'minutes' => 15])
+                    ->all(),
+                'workload_minutes' => 180,
+                'sort_order' => $index + 1,
+            ]);
+        }
+
+        $startDate = now()->next('monday');
+
+        $plan = app(StudyPlanGenerator::class)->generate(
+            $student,
+            $course,
+            null,
+            $startDate->copy()->addDays(4)->toDateString(),
+            $startDate->toDateString(),
+            ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+            ['monday' => 150, 'tuesday' => 150, 'wednesday' => 150, 'thursday' => 150, 'friday' => 150],
+            'balanced',
+        );
+
+        $subjectsByDay = $plan->items()
+            ->with('courseModule')
+            ->where('type', 'basic')
+            ->orderBy('sort_order')
+            ->get()
+            ->groupBy('day_of_week')
+            ->map(fn ($items) => $items->map(fn ($item) => $item->courseModule->name)->unique()->values()->all());
+
+        $this->assertSame(['Português', 'Matemática'], $subjectsByDay['monday']);
+        $this->assertSame(['Português', 'Matemática'], $subjectsByDay['tuesday']);
+        $this->assertCount(2, $subjectsByDay['friday']);
+        $this->assertContains('Informática', $subjectsByDay->flatten()->all());
+    }
+
     public function test_generator_alternates_subjects_inside_each_theory_type_between_days(): void
     {
         $course = Course::factory()->create();
