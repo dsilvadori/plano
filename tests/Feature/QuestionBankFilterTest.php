@@ -165,6 +165,35 @@ class QuestionBankFilterTest extends TestCase
             ->assertDontSee('Caderno do Beta');
     }
 
+    public function test_every_published_bank_is_available_to_students_regardless_of_course(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        $otherCourse = Course::factory()->create(['name' => 'Curso de outra pessoa']);
+        $module = CourseModule::factory()->create(['course_id' => $otherCourse->id]);
+        $bank = $this->bank('Caderno de outro curso', [['Matemática', 'Porcentagem']]);
+        $bank->modules()->attach($module);
+        $this->bank('Caderno em rascunho', [['Matemática', 'Juros']], ['status' => 'draft']);
+
+        $this->actingAs($student)
+            ->get(route('questions.index'))
+            ->assertOk()
+            ->assertSee('Caderno de outro curso')
+            ->assertDontSee('Caderno em rascunho');
+
+        $this->actingAs($student)
+            ->get(route('questions.show', $bank))
+            ->assertOk();
+
+        $question = $bank->questions()->first();
+
+        $this->actingAs($student)
+            ->postJson(route('questions.answer', $question), [
+                'question_option_id' => $question->options()->where('is_correct', true)->value('id'),
+            ])
+            ->assertOk()
+            ->assertJson(['is_correct' => true]);
+    }
+
     public function test_show_filters_questions_by_answer_status_and_topic(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

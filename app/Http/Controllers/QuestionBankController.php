@@ -2,9 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\CourseModule;
-use App\Models\CourseModuleTrack;
-use App\Models\Lesson;
 use App\Models\Question;
 use App\Models\QuestionAttempt;
 use App\Models\QuestionBank;
@@ -14,7 +11,6 @@ use App\Services\TrialUsageLimiter;
 use App\Support\QuestionTaxonomy;
 use App\Support\QuestionTextRenderer;
 use Illuminate\Contracts\View\View;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -54,17 +50,12 @@ class QuestionBankController extends Controller
                 : 'titulo',
         ];
 
+        // Todo caderno publicado fica disponível para qualquer aluno: quem escolhe o que
+        // resolver é o próprio aluno, pelos filtros (matéria, assunto, banca, concurso...).
         $banks = QuestionBank::query()
             ->with(['modules', 'tracks', 'lessons'])
             ->where('status', 'published')
             ->whereHas('questions', fn ($query) => $query->where('status', 'published'))
-            ->where(function (Builder $query) use ($user): void {
-                if ($user->isAdmin()) {
-                    return;
-                }
-
-                $this->scopeAccessibleBanks($query, $user);
-            })
             ->get();
 
         $entries = $catalog->entries($user, $banks);
@@ -115,7 +106,6 @@ class QuestionBankController extends Controller
 
         abort_unless($user->canAccessStudentArea(), 403);
         abort_unless($questionBank->status === 'published', 404);
-        abort_unless($this->userCanAccessBank($user, $questionBank), 403);
 
         $questionBank->load(['modules', 'tracks', 'lessons']);
         $query = $questionBank->questions()
@@ -198,7 +188,7 @@ class QuestionBankController extends Controller
         $question->load('bank');
 
         abort_unless($question->status === 'published', 404);
-        abort_unless($question->bank && $this->userCanAccessBank($user, $question->bank), 403);
+        abort_unless($question->bank?->status === 'published', 404);
 
         $data = $request->validate([
             'question_option_id' => ['required', 'integer', 'exists:question_options,id'],
@@ -249,76 +239,5 @@ class QuestionBankController extends Controller
         return redirect()
             ->to($previousUrl)
             ->with('answered_question_id', $question->id);
-    }
-
-    protected function userCanAccessBank($user, QuestionBank $bank): bool
-    {
-        if ($user->isAdmin()) {
-            return true;
-        }
-
-        $bank->loadMissing(['modules', 'tracks']);
-
-        if ($bank->modules->isEmpty() && $bank->tracks->isEmpty() && $bank->lessons->isEmpty()) {
-            return true;
-        }
-
-        $moduleIds = $this->accessibleModuleIds($user);
-        $trackIds = $this->accessibleTrackIds($user);
-        $lessonIds = $this->accessibleLessonIds($user);
-
-        return $bank->modules->pluck('id')->intersect($moduleIds)->isNotEmpty()
-            || $bank->tracks->pluck('id')->intersect($trackIds)->isNotEmpty()
-            || $bank->lessons->pluck('id')->intersect($lessonIds)->isNotEmpty();
-    }
-
-    protected function scopeAccessibleBanks(Builder $query, $user): void
-    {
-        $moduleIds = $this->accessibleModuleIds($user);
-        $trackIds = $this->accessibleTrackIds($user);
-        $lessonIds = $this->accessibleLessonIds($user);
-
-        $query->where(function (Builder $query) use ($moduleIds, $trackIds, $lessonIds): void {
-            $query->whereDoesntHave('modules')
-                ->whereDoesntHave('tracks')
-                ->whereDoesntHave('lessons')
-                ->orWhereHas('modules', fn (Builder $query) => $query->whereIn('course_modules.id', $moduleIds))
-                ->orWhereHas('tracks', fn (Builder $query) => $query->whereIn('course_module_tracks.id', $trackIds))
-                ->orWhereHas('lessons', fn (Builder $query) => $query->whereIn('lessons.id', $lessonIds));
-        });
-    }
-
-    protected function accessibleModuleIds($user): array
-    {
-        $courseIds = $user->availableCoursesQuery()->pluck('courses.id');
-
-        return CourseModule::query()
-            ->whereIn('course_id', $courseIds)
-            ->orWhereHas('courses', fn (Builder $query) => $query->whereIn('courses.id', $courseIds))
-            ->pluck('id')
-            ->all();
-    }
-
-    protected function accessibleTrackIds($user): array
-    {
-        $courseIds = $user->availableCoursesQuery()->pluck('courses.id');
-
-        return CourseModuleTrack::query()
-            ->whereHas('module', fn (Builder $query) => $query->whereIn('course_id', $courseIds))
-            ->orWhereHas('courses', fn (Builder $query) => $query->whereIn('courses.id', $courseIds))
-            ->pluck('id')
-            ->all();
-    }
-
-    protected function accessibleLessonIds($user): array
-    {
-        $courseIds = $user->availableCoursesQuery()->pluck('courses.id');
-
-        return Lesson::query()
-            ->whereIn('course_id', $courseIds)
-            ->orWhereHas('modules.courses', fn (Builder $query) => $query->whereIn('courses.id', $courseIds))
-            ->orWhereHas('tracks.courses', fn (Builder $query) => $query->whereIn('courses.id', $courseIds))
-            ->pluck('id')
-            ->all();
     }
 }
