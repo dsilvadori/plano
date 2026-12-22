@@ -35,6 +35,9 @@ class QuestionBank extends Model
     {
         static::saving(function (QuestionBank $bank): void {
             $bank->course_id = null;
+            // Banca em maiúsculas e sem espaços sobrando: "vunesp " e "VUNESP" são a mesma.
+            $bank->exam_board = filled($bank->exam_board) ? mb_strtoupper(trim(preg_replace('/\s+/u', ' ', $bank->exam_board))) : null;
+            $bank->exam_name = filled($bank->exam_name) ? trim(preg_replace('/\s+/u', ' ', $bank->exam_name)) : null;
         });
     }
 

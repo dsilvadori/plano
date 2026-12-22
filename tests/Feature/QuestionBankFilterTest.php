@@ -229,6 +229,25 @@ class QuestionBankFilterTest extends TestCase
             ->assertJson(['is_correct' => true]);
     }
 
+    public function test_bank_saves_exam_board_uppercased_and_trims_exam_name(): void
+    {
+        $bank = QuestionBank::query()->create([
+            'title' => 'Caderno',
+            'status' => 'published',
+            'source_type' => 'xlsx',
+            'exam_board' => '  vunesp ',
+            'exam_name' => ' Prefeitura de Santos  -  Oficial ',
+        ]);
+
+        $this->assertSame('VUNESP', $bank->fresh()->exam_board);
+        $this->assertSame('Prefeitura de Santos - Oficial', $bank->fresh()->exam_name);
+
+        $bank->update(['exam_board' => '', 'exam_name' => '']);
+
+        $this->assertNull($bank->fresh()->exam_board);
+        $this->assertNull($bank->fresh()->exam_name);
+    }
+
     public function test_show_filters_questions_by_answer_status_and_topic(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
