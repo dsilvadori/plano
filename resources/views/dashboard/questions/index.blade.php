@@ -5,14 +5,14 @@
         'q' => 'Busca',
         'materia' => 'Matéria',
         'assunto' => 'Assunto',
-        'curso' => 'Curso',
         ...($showExamBoard ? ['banca' => 'Banca'] : []),
         'concurso' => 'Concurso',
+        'tipo' => 'Tipo',
         'situacao' => 'Situação',
     ];
-    $displayValue = function (string $key, string $value) use ($facets, $statuses): string {
+    $displayValue = function (string $key, string $value) use ($statuses, $types): string {
         return match ($key) {
-            'curso' => $facets['courses']->firstWhere('value', $value)['label'] ?? $value,
+            'tipo' => $types[$value] ?? $value,
             'situacao' => $statuses[$value] ?? $value,
             default => $value,
         };
@@ -26,7 +26,7 @@
         <div class="hero-panel">
             <p class="text-sm uppercase tracking-[0.25em] text-amber-300">Banco de questões</p>
             <h1 class="mt-2 text-3xl font-semibold text-white">Encontre o caderno certo e pratique.</h1>
-            <p class="mt-3 max-w-2xl text-sm text-slate-300">Filtre por matéria, assunto, curso{{ $showExamBoard ? ', banca' : '' }} ou pelo que você ainda não resolveu.</p>
+            <p class="mt-3 max-w-2xl text-sm text-slate-300">Filtre por matéria, assunto{{ $showExamBoard ? ', banca' : '' }}, concurso, tipo de questão ou pelo que você ainda não resolveu.</p>
 
             <dl class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div class="rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
@@ -105,15 +105,6 @@
                         @endforeach
                     </select>
                 </div>
-                <div>
-                    <label for="filter-curso" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Curso</label>
-                    <select id="filter-curso" name="curso" class="{{ $selectClass }}" data-auto-submit>
-                        <option value="">Todos</option>
-                        @foreach ($facets['courses'] as $option)
-                            <option value="{{ $option['value'] }}" @selected($filters['curso'] === $option['value'])>{{ $option['label'] }} ({{ $option['count'] }})</option>
-                        @endforeach
-                    </select>
-                </div>
                 @if ($showExamBoard)
                 <div>
                     <label for="filter-banca" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Banca</label>
@@ -131,6 +122,15 @@
                         <option value="">Todos</option>
                         @foreach ($facets['exams'] as $option)
                             <option value="{{ $option['value'] }}" @selected(\App\Support\QuestionTaxonomy::key($filters['concurso']) === \App\Support\QuestionTaxonomy::key($option['value']))>{{ $option['label'] }} ({{ $option['count'] }})</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label for="filter-tipo" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Tipo de questão</label>
+                    <select id="filter-tipo" name="tipo" class="{{ $selectClass }}" data-auto-submit>
+                        <option value="">Todos</option>
+                        @foreach ($facets['types'] as $option)
+                            <option value="{{ $option['value'] }}" @selected($filters['tipo'] === $option['value'])>{{ $option['label'] }} ({{ $option['count'] }})</option>
                         @endforeach
                     </select>
                 </div>
@@ -175,9 +175,12 @@
                     @foreach ($entry['subjects']->take(2) as $subject)
                         <span class="rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1 text-xs font-semibold text-amber-100">{{ $subject }}</span>
                     @endforeach
-                    @if ($showExamBoard && $bank->exam_board)
-                        <span class="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold uppercase text-slate-200">{{ $bank->exam_board }}</span>
+                    @if ($showExamBoard && $entry['board'])
+                        <span class="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold uppercase text-slate-200">{{ $entry['board'] }}</span>
                     @endif
+                    @foreach ($entry['types'] as $type)
+                        <span class="rounded-full border border-violet-400/30 bg-violet-400/10 px-3 py-1 text-xs font-semibold text-violet-100">{{ $types[$type] }}</span>
+                    @endforeach
                     @if ($entry['status'] === 'concluidos')
                         <span class="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-100">Concluído</span>
                     @elseif ($entry['status'] === 'em-andamento')
@@ -191,10 +194,8 @@
                     <p class="mt-1 text-sm text-slate-300">{{ $topicsPreview->join(' · ') }}@if ($entry['topics']->count() > 3) · +{{ $entry['topics']->count() - 3 }}@endif</p>
                 @endif
 
-                @if ($entry['course_names'] !== [] || $bank->exam_name)
-                    <p class="mt-2 text-xs text-slate-400">
-                        {{ collect($entry['course_names'])->take(2)->push($bank->exam_name)->filter()->unique()->join(' · ') }}
-                    </p>
+                @if ($bank->exam_name)
+                    <p class="mt-2 text-xs text-slate-400">{{ $bank->exam_name }}</p>
                 @endif
 
                 <div class="mt-4">
@@ -228,7 +229,7 @@
                     <p class="text-sm text-slate-300">Nenhum caderno encontrado com esses filtros.</p>
                     <a href="{{ route('questions.index') }}" class="mt-3 inline-flex rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-100">Limpar filtros</a>
                 @else
-                    <p class="text-sm text-slate-300">Ainda não há bancos de questões publicados para os seus cursos.</p>
+                    <p class="text-sm text-slate-300">Ainda não há bancos de questões publicados.</p>
                 @endif
             </div>
         @endforelse

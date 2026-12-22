@@ -38,10 +38,12 @@ class QuestionBankController extends Controller
             'q' => Str::of((string) $request->query('q', ''))->squish()->substr(0, 100)->value(),
             'materia' => $this->stringFilter($request, 'materia'),
             'assunto' => $this->stringFilter($request, 'assunto'),
-            'curso' => $this->stringFilter($request, 'curso'),
             // Banca oculta (config questions.show_exam_board): ignora o filtro vindo da URL.
             'banca' => $showExamBoard ? $this->stringFilter($request, 'banca') : '',
             'concurso' => $this->stringFilter($request, 'concurso'),
+            'tipo' => array_key_exists((string) $request->query('tipo'), QuestionBankCatalog::TYPES)
+                ? (string) $request->query('tipo')
+                : '',
             'situacao' => array_key_exists((string) $request->query('situacao'), QuestionBankCatalog::STATUSES)
                 ? (string) $request->query('situacao')
                 : '',
@@ -80,8 +82,9 @@ class QuestionBankController extends Controller
             'entries' => $paginator,
             'filters' => $filters,
             'activeFilters' => $activeFilters,
-            'facets' => $catalog->facets($entries, $filters['materia'], $user),
+            'facets' => $catalog->facets($entries, $filters['materia']),
             'statuses' => QuestionBankCatalog::STATUSES,
+            'types' => QuestionBankCatalog::TYPES,
             'sorts' => QuestionBankCatalog::SORTS,
             'totals' => [
                 'banks' => $entries->count(),
