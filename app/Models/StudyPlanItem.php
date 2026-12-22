@@ -89,6 +89,10 @@ class StudyPlanItem extends Model
 
     public function getDisplayDescriptionAttribute(): string
     {
+        if ($this->type === 'questions') {
+            return self::questionsIndicationFromLegacyDescription((string) $this->description);
+        }
+
         return Str::of($this->description)
             ->replace('matéria de conhecimento específico', 'conhecimentos específicos')
             ->replace('matérias básicas', 'matéria básica')
@@ -96,5 +100,22 @@ class StudyPlanItem extends Model
             ->replace('conhecimento complementar', 'conhecimentos complementares')
             ->replace('Sábado de revisões', 'Sábado de revisão')
             ->value();
+    }
+
+    /**
+     * Planos antigos guardaram "Reserva de até N minutos. Dica: resolva as questões de fixação
+     * da IA nas aulas de X e complemente com o Banco de Questões."; exibe só a indicação.
+     */
+    protected static function questionsIndicationFromLegacyDescription(string $description): string
+    {
+        if (preg_match('/Dica: resolva as questões de fixação da IA nas aulas de (.+?) e complemente com o Banco de Questões\./u', $description, $matches)) {
+            return 'Resolva questões de '.$matches[1].'.';
+        }
+
+        if (str_contains($description, 'Dica: resolva as questões de fixação da IA nas aulas já estudadas')) {
+            return 'Resolva questões das matérias já estudadas.';
+        }
+
+        return $description;
     }
 }

@@ -1075,7 +1075,7 @@ XML);
         $this->assertNull($question->fresh()->lesson_id);
     }
 
-    public function test_study_plan_question_block_gives_tip_and_links_to_question_bank_instead_of_listing_banks(): void
+    public function test_study_plan_question_block_only_shows_the_indication_without_listing_or_linking_banks(): void
     {
         $student = User::factory()->create(['role' => 'student']);
         $course = Course::factory()->create(['status' => 'published']);
@@ -1131,8 +1131,8 @@ XML);
         $this->actingAs($student)
             ->get(route('study-plans.show', $plan))
             ->assertOk()
-            ->assertSee('Abrir Banco de Questões')
-            ->assertSee(route('questions.index'), false)
+            ->assertSee('Pratique o conteúdo estudado.')
+            ->assertDontSee('Abrir Banco de Questões')
             ->assertDontSee('Resolver questões: Português - Gramática');
 
         $this->actingAs($student)

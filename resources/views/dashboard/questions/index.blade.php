@@ -5,14 +5,14 @@
         'q' => 'Busca',
         'materia' => 'Matéria',
         'assunto' => 'Assunto',
-        'curso' => 'Curso',
         ...($showExamBoard ? ['banca' => 'Banca'] : []),
         'concurso' => 'Concurso',
+        'tipo' => 'Tipo',
         'situacao' => 'Situação',
     ];
-    $displayValue = function (string $key, string $value) use ($facets, $statuses): string {
+    $displayValue = function (string $key, string $value) use ($statuses, $types): string {
         return match ($key) {
-            'curso' => $facets['courses']->firstWhere('value', $value)['label'] ?? $value,
+            'tipo' => $types[$value] ?? $value,
             'situacao' => $statuses[$value] ?? $value,
             default => $value,
         };
@@ -26,7 +26,7 @@
         <div class="hero-panel">
             <p class="text-sm uppercase tracking-[0.25em] text-amber-300">Banco de questões</p>
             <h1 class="mt-2 text-3xl font-semibold text-white">Encontre o caderno certo e pratique.</h1>
-            <p class="mt-3 max-w-2xl text-sm text-slate-300">Filtre por matéria, assunto, curso{{ $showExamBoard ? ', banca' : '' }} ou pelo que você ainda não resolveu.</p>
+            <p class="mt-3 max-w-2xl text-sm text-slate-300">Filtre por matéria, assunto{{ $showExamBoard ? ', banca' : '' }}, concurso, tipo de questão ou pelo que você ainda não resolveu.</p>
 
             <dl class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div class="rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
@@ -93,27 +93,8 @@
 
         <input type="hidden" name="materia" value="{{ $filters['materia'] }}">
 
-        <details class="mt-4 group" @if ($activeFilters->except(['q', 'materia'])->isNotEmpty()) open @endif>
-            <summary class="cursor-pointer select-none text-sm font-semibold text-sky-200 hover:text-sky-100">Mais filtros</summary>
-            <div @class(['mt-3 grid gap-3 sm:grid-cols-2', 'lg:grid-cols-5' => $showExamBoard, 'lg:grid-cols-4' => ! $showExamBoard])>
-                <div>
-                    <label for="filter-assunto" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Assunto</label>
-                    <select id="filter-assunto" name="assunto" class="{{ $selectClass }}" data-auto-submit>
-                        <option value="">Todos</option>
-                        @foreach ($facets['topics'] as $option)
-                            <option value="{{ $option['value'] }}" @selected(\App\Support\QuestionTaxonomy::key($filters['assunto']) === \App\Support\QuestionTaxonomy::key($option['value']))>{{ $option['label'] }} ({{ $option['count'] }})</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label for="filter-curso" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Curso</label>
-                    <select id="filter-curso" name="curso" class="{{ $selectClass }}" data-auto-submit>
-                        <option value="">Todos</option>
-                        @foreach ($facets['courses'] as $option)
-                            <option value="{{ $option['value'] }}" @selected($filters['curso'] === $option['value'])>{{ $option['label'] }} ({{ $option['count'] }})</option>
-                        @endforeach
-                    </select>
-                </div>
+        <div class="mt-4">
+            <div @class(['grid gap-3 sm:grid-cols-2', 'lg:grid-cols-5' => $showExamBoard, 'lg:grid-cols-4' => ! $showExamBoard])>
                 @if ($showExamBoard)
                 <div>
                     <label for="filter-banca" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Banca</label>
@@ -135,6 +116,24 @@
                     </select>
                 </div>
                 <div>
+                    <label for="filter-tipo" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Tipo de questão</label>
+                    <select id="filter-tipo" name="tipo" class="{{ $selectClass }}" data-auto-submit>
+                        <option value="">Todos</option>
+                        @foreach ($facets['types'] as $option)
+                            <option value="{{ $option['value'] }}" @selected($filters['tipo'] === $option['value'])>{{ $option['label'] }} ({{ $option['count'] }})</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label for="filter-assunto" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Assunto</label>
+                    <select id="filter-assunto" name="assunto" class="{{ $selectClass }}" data-auto-submit>
+                        <option value="">Todos</option>
+                        @foreach ($facets['topics'] as $option)
+                            <option value="{{ $option['value'] }}" @selected(\App\Support\QuestionTaxonomy::key($filters['assunto']) === \App\Support\QuestionTaxonomy::key($option['value']))>{{ $option['label'] }} ({{ $option['count'] }})</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
                     <label for="filter-situacao" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Situação</label>
                     <select id="filter-situacao" name="situacao" class="{{ $selectClass }}" data-auto-submit>
                         <option value="">Todas</option>
@@ -144,12 +143,12 @@
                     </select>
                 </div>
             </div>
-        </details>
+        </div>
     </form>
 
     <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p class="text-sm text-slate-300" data-results-count>
-            <strong class="text-white">{{ $entries->total() }}</strong> caderno(s) encontrado(s)
+            <strong class="text-white">{{ $resultsCount }}</strong> caderno(s) encontrado(s)@if ($groups->count() > 1) em {{ $groups->count() }} matérias @endif
         </p>
         @if ($activeFilters->isNotEmpty())
             <div class="flex flex-wrap items-center gap-2">
@@ -164,97 +163,120 @@
         @endif
     </div>
 
-    <div class="mt-4 grid gap-4 lg:grid-cols-2">
-        @forelse ($entries as $entry)
-            @php
-                $bank = $entry['bank'];
-                $topicsPreview = $entry['topics']->take(3);
-            @endphp
-            <article class="card-panel flex flex-col" data-question-bank-card="{{ $bank->id }}">
-                <div class="flex flex-wrap items-center gap-2">
-                    @foreach ($entry['subjects']->take(2) as $subject)
-                        <span class="rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1 text-xs font-semibold text-amber-100">{{ $subject }}</span>
+    @php
+        // Com algum filtro ativo (ou uma matéria só), as matérias já abrem expandidas.
+        $openGroups = $activeFilters->isNotEmpty() || $groups->count() === 1;
+    @endphp
+
+    <div class="mt-4 space-y-4">
+        @forelse ($groups as $group)
+            <details class="card-panel group/subject" data-question-subject="{{ \App\Support\QuestionTaxonomy::key($group['subject']) }}" @if ($openGroups) open @endif>
+                <summary class="flex cursor-pointer select-none list-none flex-col gap-3 sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
+                    <div class="flex items-center gap-3">
+                        <svg class="h-4 w-4 shrink-0 text-amber-300 transition group-open/subject:rotate-90" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 0 1 .02-1.06L11.17 10 7.23 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.06-.02Z" clip-rule="evenodd" />
+                        </svg>
+                        <div>
+                            <h2 class="text-lg font-semibold text-white">{{ $group['subject'] }}</h2>
+                            <p class="text-xs text-slate-400">
+                                {{ $group['topics']->count() }} assunto(s) · {{ $group['banks'] }} caderno(s) · {{ $group['total'] }} questões
+                                @if ($group['wrong'] > 0)
+                                    · <span class="text-rose-200">{{ $group['wrong'] }} erro(s) para revisar</span>
+                                @endif
+                            </p>
+                        </div>
+                    </div>
+                    <div class="w-full sm:w-56">
+                        <div class="mb-1 flex items-center justify-between text-xs text-slate-300">
+                            <span>{{ $group['answered'] }} / {{ $group['total'] }}</span>
+                            @if ($group['accuracy'] !== null)
+                                <span>{{ $group['accuracy'] }}% de acerto</span>
+                            @endif
+                        </div>
+                        <div class="h-1.5 overflow-hidden rounded-full bg-slate-800">
+                            <div class="h-full rounded-full bg-sky-400" style="width: {{ $group['progress'] }}%"></div>
+                        </div>
+                    </div>
+                </summary>
+
+                <div class="mt-5 space-y-5 border-t border-white/5 pt-4">
+                    @foreach ($group['topics'] as $topicGroup)
+                        <section data-question-topic="{{ $topicGroup['key'] }}">
+                            <div class="flex items-baseline justify-between gap-3">
+                                <h3 class="text-sm font-semibold uppercase tracking-[0.14em] text-sky-200">{{ $topicGroup['topic'] }}</h3>
+                                <span class="text-xs text-slate-400">{{ $topicGroup['entries']->count() }} caderno(s)</span>
+                            </div>
+
+                            <div class="mt-2 grid gap-2 lg:grid-cols-2">
+                                @foreach ($topicGroup['entries'] as $entry)
+                                    @php $bank = $entry['bank']; @endphp
+                                    <article class="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4" data-question-bank-card="{{ $bank->id }}">
+                                        <div class="flex items-start justify-between gap-3">
+                                            <h4 class="font-semibold text-white">{{ trim(preg_replace('/\.pdf$/i', '', $bank->title)) }}</h4>
+                                            @if ($entry['status'] === 'concluidos')
+                                                <span class="shrink-0 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-100">Concluído</span>
+                                            @elseif ($entry['status'] === 'em-andamento')
+                                                <span class="shrink-0 rounded-full border border-sky-400/30 bg-sky-400/10 px-2.5 py-0.5 text-xs font-semibold text-sky-100">Em andamento</span>
+                                            @endif
+                                        </div>
+
+                                        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                            @foreach ($entry['types'] as $type)
+                                                <span class="rounded-full border border-violet-400/30 bg-violet-400/10 px-2.5 py-0.5 font-semibold text-violet-100">{{ $types[$type] }}</span>
+                                            @endforeach
+                                            @if ($showExamBoard && $entry['board'])
+                                                <span class="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-semibold uppercase text-slate-200">{{ $entry['board'] }}</span>
+                                            @endif
+                                            @if ($bank->exam_year)
+                                                <span class="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 font-semibold text-slate-200">{{ $bank->exam_year }}</span>
+                                            @endif
+                                            @if ($bank->exam_name)
+                                                <span class="text-slate-400">{{ $bank->exam_name }}</span>
+                                            @endif
+                                        </div>
+
+                                        <div>
+                                            <div class="mb-1 flex items-center justify-between text-xs text-slate-300">
+                                                <span>{{ $entry['answered'] }} de {{ $entry['total'] }} resolvida(s)</span>
+                                                @if ($entry['accuracy'] !== null)
+                                                    <span>{{ $entry['accuracy'] }}% de acerto</span>
+                                                @endif
+                                            </div>
+                                            <div class="h-1.5 overflow-hidden rounded-full bg-slate-800">
+                                                <div class="h-full rounded-full bg-sky-400" style="width: {{ $entry['progress'] }}%"></div>
+                                            </div>
+                                        </div>
+
+                                        <div class="flex flex-wrap gap-2 sm:mt-auto">
+                                            @if ($entry['status'] === 'em-andamento')
+                                                <a href="{{ route('questions.show', [$bank, 'mostrar' => 'nao-respondidas']) }}" class="rounded-xl bg-amber-300 px-4 py-1.5 text-sm font-semibold text-slate-950">Continuar</a>
+                                            @else
+                                                <a href="{{ route('questions.show', $bank) }}" class="rounded-xl {{ $entry['status'] === 'concluidos' ? 'border border-sky-400/20 bg-sky-400/10 text-sky-100' : 'bg-amber-300 text-slate-950' }} px-4 py-1.5 text-sm font-semibold">
+                                                    {{ $entry['status'] === 'concluidos' ? 'Ver questões' : 'Resolver' }}
+                                                </a>
+                                            @endif
+                                            @if ($entry['wrong'] > 0)
+                                                <a href="{{ route('questions.show', [$bank, 'mostrar' => 'erradas']) }}" class="rounded-xl border border-rose-400/30 bg-rose-400/10 px-4 py-1.5 text-sm font-semibold text-rose-100">Revisar {{ $entry['wrong'] }} erro(s)</a>
+                                            @endif
+                                        </div>
+                                    </article>
+                                @endforeach
+                            </div>
+                        </section>
                     @endforeach
-                    @if ($showExamBoard && $bank->exam_board)
-                        <span class="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold uppercase text-slate-200">{{ $bank->exam_board }}</span>
-                    @endif
-                    @if ($entry['status'] === 'concluidos')
-                        <span class="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-100">Concluído</span>
-                    @elseif ($entry['status'] === 'em-andamento')
-                        <span class="rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1 text-xs font-semibold text-sky-100">Em andamento</span>
-                    @endif
                 </div>
-
-                <h2 class="mt-3 text-lg font-semibold text-white">{{ trim(preg_replace('/\.pdf$/i', '', $bank->title)) }}</h2>
-
-                @if ($topicsPreview->isNotEmpty())
-                    <p class="mt-1 text-sm text-slate-300">{{ $topicsPreview->join(' · ') }}@if ($entry['topics']->count() > 3) · +{{ $entry['topics']->count() - 3 }}@endif</p>
-                @endif
-
-                @if ($entry['course_names'] !== [] || $bank->exam_name)
-                    <p class="mt-2 text-xs text-slate-400">
-                        {{ collect($entry['course_names'])->take(2)->push($bank->exam_name)->filter()->unique()->join(' · ') }}
-                    </p>
-                @endif
-
-                <div class="mt-4">
-                    <div class="mb-1 flex items-center justify-between text-xs text-slate-300">
-                        <span>{{ $entry['answered'] }} de {{ $entry['total'] }} resolvida(s)</span>
-                        @if ($entry['accuracy'] !== null)
-                            <span>{{ $entry['accuracy'] }}% de acerto</span>
-                        @endif
-                    </div>
-                    <div class="h-2 overflow-hidden rounded-full bg-slate-800">
-                        <div class="h-full rounded-full bg-sky-400" style="width: {{ $entry['progress'] }}%"></div>
-                    </div>
-                </div>
-
-                <div class="mt-5 flex flex-wrap gap-2 sm:mt-auto sm:pt-5">
-                    @if ($entry['status'] === 'em-andamento')
-                        <a href="{{ route('questions.show', [$bank, 'mostrar' => 'nao-respondidas']) }}" class="rounded-xl bg-amber-300 px-4 py-2 text-sm font-semibold text-slate-950">Continuar</a>
-                    @else
-                        <a href="{{ route('questions.show', $bank) }}" class="rounded-xl {{ $entry['status'] === 'concluidos' ? 'border border-sky-400/20 bg-sky-400/10 text-sky-100' : 'bg-amber-300 text-slate-950' }} px-4 py-2 text-sm font-semibold">
-                            {{ $entry['status'] === 'concluidos' ? 'Ver questões' : 'Resolver' }}
-                        </a>
-                    @endif
-                    @if ($entry['wrong'] > 0)
-                        <a href="{{ route('questions.show', [$bank, 'mostrar' => 'erradas']) }}" class="rounded-xl border border-rose-400/30 bg-rose-400/10 px-4 py-2 text-sm font-semibold text-rose-100">Revisar {{ $entry['wrong'] }} erro(s)</a>
-                    @endif
-                </div>
-            </article>
+            </details>
         @empty
-            <div class="card-panel lg:col-span-2">
+            <div class="card-panel">
                 @if ($activeFilters->isNotEmpty())
                     <p class="text-sm text-slate-300">Nenhum caderno encontrado com esses filtros.</p>
                     <a href="{{ route('questions.index') }}" class="mt-3 inline-flex rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-100">Limpar filtros</a>
                 @else
-                    <p class="text-sm text-slate-300">Ainda não há bancos de questões publicados para os seus cursos.</p>
+                    <p class="text-sm text-slate-300">Ainda não há bancos de questões publicados.</p>
                 @endif
             </div>
         @endforelse
     </div>
-
-    @if ($entries->hasPages())
-        <nav class="mt-6 flex flex-wrap items-center justify-center gap-2" aria-label="Paginação">
-            @if ($entries->onFirstPage())
-                <span class="rounded-xl border border-white/5 px-3 py-2 text-sm text-slate-500">Anterior</span>
-            @else
-                <a href="{{ $entries->previousPageUrl() }}" class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-semibold text-slate-100 hover:border-sky-400/30">Anterior</a>
-            @endif
-            @foreach (range(1, $entries->lastPage()) as $pageNumber)
-                @if ($pageNumber === $entries->currentPage())
-                    <span aria-current="page" class="rounded-xl bg-amber-300 px-3 py-2 text-sm font-semibold text-slate-950">{{ $pageNumber }}</span>
-                @else
-                    <a href="{{ $entries->url($pageNumber) }}" class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-semibold text-slate-100 hover:border-sky-400/30">{{ $pageNumber }}</a>
-                @endif
-            @endforeach
-            @if ($entries->hasMorePages())
-                <a href="{{ $entries->nextPageUrl() }}" class="rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm font-semibold text-slate-100 hover:border-sky-400/30">Próxima</a>
-            @else
-                <span class="rounded-xl border border-white/5 px-3 py-2 text-sm text-slate-500">Próxima</span>
-            @endif
-        </nav>
-    @endif
 
     <script>
         (() => {

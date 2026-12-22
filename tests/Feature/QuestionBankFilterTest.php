@@ -18,6 +18,9 @@ class QuestionBankFilterTest extends TestCase
 
     protected function bank(string $title, array $questions, array $attributes = []): QuestionBank
     {
+        $questionType = $attributes['question_type'] ?? 'multiple_choice';
+        unset($attributes['question_type']);
+
         $bank = QuestionBank::query()->create(array_merge([
             'title' => $title,
             'status' => 'published',
@@ -31,7 +34,7 @@ class QuestionBankFilterTest extends TestCase
                 'subject' => $subject,
                 'topic' => $topic,
                 'statement' => "Enunciado {$title} {$index}",
-                'type' => 'multiple_choice',
+                'type' => $questionType,
                 'answer_key' => 'a',
                 'status' => 'published',
             ]);
@@ -96,6 +99,32 @@ class QuestionBankFilterTest extends TestCase
             ->assertDontSee('Crase e regência');
     }
 
+    public function test_index_groups_banks_by_subject_and_then_by_topic_in_natural_order(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        $this->bank('10 - Crase avançada', [['Língua Portuguesa', 'Crase']]);
+        $this->bank('2 - Crase básica', [['Língua Portuguesa (Português)', 'Crase']]);
+        $this->bank('1 - Substantivo', [['Língua Portuguesa', 'Classes de Palavras']]);
+        $this->bank('Porcentagem I', [['Matemática', 'Porcentagem']]);
+
+        $html = $this->actingAs($student)
+            ->get(route('questions.index'))
+            ->assertOk()
+            ->assertSee('data-question-subject="lingua portuguesa"', false)
+            ->assertSee('data-question-subject="matematica"', false)
+            ->assertSeeInOrder(['Língua Portuguesa', 'Classes de Palavras', '1 - Substantivo', 'Crase', '2 - Crase básica', '10 - Crase avançada', 'Matemática', 'Porcentagem I'])
+            ->getContent();
+
+        // Sem filtro, as matérias começam recolhidas; com filtro, abertas.
+        $this->assertDoesNotMatchRegularExpression('/data-question-subject="matematica"\s+open/', $html);
+
+        $filtered = $this->actingAs($student)
+            ->get(route('questions.index', ['materia' => 'Matemática']))
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/data-question-subject="matematica"\s+open/', $filtered);
+    }
+
     public function test_index_search_matches_topics_and_exam_metadata(): void
     {
         config(['questions.show_exam_board' => true]);
@@ -146,23 +175,77 @@ class QuestionBankFilterTest extends TestCase
         $this->assertNotNull($untouched);
     }
 
-    public function test_course_filter_only_lists_banks_linked_to_that_course(): void
+    public function test_index_filters_by_question_type_and_labels_each_bank(): void
     {
         $student = User::factory()->create(['role' => 'student']);
-        $courseA = Course::factory()->create(['name' => 'Curso Alfa']);
-        $courseB = Course::factory()->create(['name' => 'Curso Beta']);
-        $student->courses()->attach([$courseA->id => ['source' => 'manual'], $courseB->id => ['source' => 'manual']]);
-        $moduleA = CourseModule::factory()->create(['course_id' => $courseA->id]);
-        $moduleB = CourseModule::factory()->create(['course_id' => $courseB->id]);
-
-        $this->bank('Caderno do Alfa', [['Matemática', 'Porcentagem']])->modules()->attach($moduleA);
-        $this->bank('Caderno do Beta', [['Matemática', 'Porcentagem']])->modules()->attach($moduleB);
+        $this->bank('Caderno de alternativas', [['Matemática', 'Porcentagem']]);
+        $this->bank('Caderno de certo ou errado', [['Matemática', 'Juros']], ['question_type' => 'true_false']);
 
         $this->actingAs($student)
-            ->get(route('questions.index', ['curso' => $courseA->id]))
+            ->get(route('questions.index'))
             ->assertOk()
-            ->assertSee('Caderno do Alfa')
-            ->assertDontSee('Caderno do Beta');
+            ->assertSee('filter-tipo', false)
+            ->assertDontSee('filter-curso', false)
+            ->assertSee('Certo ou errado (1)')
+            ->assertSee('Múltipla escolha (1)');
+
+        $this->actingAs($student)
+            ->get(route('questions.index', ['tipo' => 'multipla-escolha']))
+            ->assertSee('Caderno de alternativas')
+            ->assertDontSee('Caderno de certo ou errado');
+
+        $this->actingAs($student)
+            ->get(route('questions.index', ['tipo' => 'certo-errado']))
+            ->assertSee('Caderno de certo ou errado')
+            ->assertDontSee('Caderno de alternativas');
+    }
+
+    public function test_every_published_bank_is_available_to_students_regardless_of_course(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        $otherCourse = Course::factory()->create(['name' => 'Curso de outra pessoa']);
+        $module = CourseModule::factory()->create(['course_id' => $otherCourse->id]);
+        $bank = $this->bank('Caderno de outro curso', [['Matemática', 'Porcentagem']]);
+        $bank->modules()->attach($module);
+        $this->bank('Caderno em rascunho', [['Matemática', 'Juros']], ['status' => 'draft']);
+
+        $this->actingAs($student)
+            ->get(route('questions.index'))
+            ->assertOk()
+            ->assertSee('Caderno de outro curso')
+            ->assertDontSee('Caderno em rascunho');
+
+        $this->actingAs($student)
+            ->get(route('questions.show', $bank))
+            ->assertOk();
+
+        $question = $bank->questions()->first();
+
+        $this->actingAs($student)
+            ->postJson(route('questions.answer', $question), [
+                'question_option_id' => $question->options()->where('is_correct', true)->value('id'),
+            ])
+            ->assertOk()
+            ->assertJson(['is_correct' => true]);
+    }
+
+    public function test_bank_saves_exam_board_uppercased_and_trims_exam_name(): void
+    {
+        $bank = QuestionBank::query()->create([
+            'title' => 'Caderno',
+            'status' => 'published',
+            'source_type' => 'xlsx',
+            'exam_board' => '  vunesp ',
+            'exam_name' => ' Prefeitura de Santos  -  Oficial ',
+        ]);
+
+        $this->assertSame('VUNESP', $bank->fresh()->exam_board);
+        $this->assertSame('Prefeitura de Santos - Oficial', $bank->fresh()->exam_name);
+
+        $bank->update(['exam_board' => '', 'exam_name' => '']);
+
+        $this->assertNull($bank->fresh()->exam_board);
+        $this->assertNull($bank->fresh()->exam_name);
     }
 
     public function test_show_filters_questions_by_answer_status_and_topic(): void
@@ -192,38 +275,39 @@ class QuestionBankFilterTest extends TestCase
             ->assertDontSee('id="questao-'.$second->id.'"', false);
     }
 
-    public function test_exam_board_is_hidden_from_students_by_default(): void
+    public function test_exam_board_is_shown_and_filterable_by_default_and_can_be_hidden(): void
     {
         $student = User::factory()->create(['role' => 'student']);
-        $course = Course::factory()->create(['name' => 'Curso Alfa']);
-        $student->courses()->attach($course->id, ['source' => 'manual']);
-        $module = CourseModule::factory()->create(['course_id' => $course->id]);
-        $this->bank('Caderno Porcentagem', [['Matemática', 'Porcentagem']], ['exam_board' => 'Vunesp'])->modules()->attach($module);
-        $this->bank('Caderno Juros', [['Matemática', 'Juros']], ['exam_board' => 'FGV'])->modules()->attach($module);
+        $this->bank('Caderno Porcentagem', [['Matemática', 'Porcentagem']], ['exam_board' => 'vunesp']);
+        $this->bank('Caderno Juros', [['Matemática', 'Juros']], ['exam_board' => 'VUNESP']);
+        $this->bank('Caderno Frações', [['Matemática', 'Frações']], ['exam_board' => 'Quadrix']);
 
+        // Variações de caixa viram uma só banca.
         $this->actingAs($student)
             ->get(route('questions.index'))
             ->assertOk()
-            ->assertDontSee('filter-banca', false)
-            ->assertDontSee('>FGV</span>', false)
-            ->assertDontSee('Filtre por matéria, assunto, curso, banca');
+            ->assertSee('filter-banca', false)
+            ->assertSee('VUNESP (2)')
+            ->assertSee('>QUADRIX</span>', false);
 
-        // Filtro pela URL é ignorado e a busca não encontra cadernos pela banca.
         $this->actingAs($student)
-            ->get(route('questions.index', ['banca' => 'FGV']))
+            ->get(route('questions.index', ['banca' => 'VUNESP']))
             ->assertSee('Caderno Porcentagem')
             ->assertSee('Caderno Juros')
+            ->assertDontSee('Caderno Frações');
+
+        config(['questions.show_exam_board' => false]);
+
+        // Oculta: filtro pela URL é ignorado e a busca não encontra cadernos pela banca.
+        $this->actingAs($student)
+            ->get(route('questions.index', ['banca' => 'QUADRIX']))
+            ->assertDontSee('filter-banca', false)
+            ->assertSee('Caderno Porcentagem')
+            ->assertSee('Caderno Frações')
             ->assertDontSee('Banca:');
 
         $this->actingAs($student)
-            ->get(route('questions.index', ['q' => 'fgv']))
-            ->assertDontSee('Caderno Juros');
-
-        config(['questions.show_exam_board' => true]);
-
-        $this->actingAs($student)
-            ->get(route('questions.index'))
-            ->assertSee('filter-banca', false)
-            ->assertSee('>FGV</span>', false);
+            ->get(route('questions.index', ['q' => 'quadrix']))
+            ->assertDontSee('Caderno Frações');
     }
 }

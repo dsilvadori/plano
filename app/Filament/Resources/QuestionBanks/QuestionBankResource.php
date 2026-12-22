@@ -9,7 +9,9 @@ use App\Models\CourseModule;
 use App\Models\CourseModuleTrack;
 use App\Models\Lesson;
 use App\Models\QuestionBank;
+use App\Services\QuestionJsonTransfer;
 use BackedEnum;
+use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -23,6 +25,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 
 class QuestionBankResource extends Resource
 {
@@ -46,6 +49,8 @@ class QuestionBankResource extends Resource
             TextInput::make('exam_board')
                 ->label('Banca')
                 ->placeholder('Ex.: VUNESP')
+                ->datalist(fn (): array => self::existingValues('exam_board'))
+                ->helperText('Filtro "Banca" do aluno. Escolha uma banca já cadastrada para não duplicar a opção.')
                 ->maxLength(255),
             TextInput::make('exam_year')
                 ->label('Ano')
@@ -55,6 +60,8 @@ class QuestionBankResource extends Resource
             TextInput::make('exam_name')
                 ->label('Concurso')
                 ->placeholder('Ex.: Prefeitura de Santos - Oficial de Administração')
+                ->datalist(fn (): array => self::existingValues('exam_name'))
+                ->helperText('Filtro "Concurso" do aluno. Escolha um concurso já cadastrado para não duplicar a opção.')
                 ->maxLength(255)
                 ->columnSpanFull(),
             Select::make('status')
@@ -90,7 +97,7 @@ class QuestionBankResource extends Resource
                         ->values()
                         ->all());
                 })
-                ->helperText('O banco ficará disponível nos cursos que usam estes módulos.')
+                ->helperText('Opcional: liga o banco às aulas desses módulos (aba de fixação). Todo banco publicado fica disponível para todos os alunos.')
                 ->columnSpanFull(),
             Select::make('tracks')
                 ->label('Trilhas vinculadas')
@@ -132,6 +139,22 @@ class QuestionBankResource extends Resource
         ]);
     }
 
+    /**
+     * Valores já usados (banca, concurso), sugeridos ao digitar para evitar variações do mesmo nome.
+     *
+     * @return array<int, string>
+     */
+    protected static function existingValues(string $column): array
+    {
+        return QuestionBank::query()
+            ->whereNotNull($column)
+            ->where($column, '!=', '')
+            ->distinct()
+            ->orderBy($column)
+            ->pluck($column)
+            ->all();
+    }
+
     public static function table(Table $table): Table
     {
         return $table
@@ -161,6 +184,10 @@ class QuestionBankResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
+                    BulkAction::make('exportJson')
+                        ->label('Exportar JSON')
+                        ->icon('heroicon-o-arrow-down-tray')
+                        ->action(fn (EloquentCollection $records, QuestionJsonTransfer $transfer) => ListQuestionBanks::download($transfer->exportToJson($records))),
                     DeleteBulkAction::make(),
                 ]),
             ]);

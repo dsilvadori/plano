@@ -2,10 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Course;
-use App\Models\CourseModule;
-use App\Models\CourseModuleTrack;
-use App\Models\Lesson;
 use App\Models\Question;
 use App\Models\QuestionAttempt;
 use App\Models\QuestionBank;
@@ -17,10 +13,20 @@ use Illuminate\Support\Str;
 
 /**
  * Monta a lista de cadernos de questões do aluno com os dados usados nos filtros
- * (matéria, assunto, curso, banca, concurso, situação) e o desempenho do aluno.
+ * (matéria, assunto, banca, concurso, tipo de questão, situação) e o desempenho do aluno.
  */
 class QuestionBankCatalog
 {
+    public const TYPES = [
+        'multipla-escolha' => 'Múltipla escolha',
+        'certo-errado' => 'Certo ou errado',
+    ];
+
+    protected const TYPE_BY_QUESTION_TYPE = [
+        'multiple_choice' => 'multipla-escolha',
+        'true_false' => 'certo-errado',
+    ];
+
     public const STATUSES = [
         'nao-iniciados' => 'Não iniciados',
         'em-andamento' => 'Em andamento',
@@ -35,11 +41,8 @@ class QuestionBankCatalog
         'menor-aproveitamento' => 'Menor aproveitamento',
     ];
 
-    /** @var array<int, EloquentCollection<int, Course>> */
-    protected array $accessibleCourses = [];
-
     /**
-     * @param  EloquentCollection<int, QuestionBank>  $banks  cadernos já filtrados por acesso
+     * @param  EloquentCollection<int, QuestionBank>  $banks  cadernos publicados
      * @return Collection<int, array<string, mixed>>
      */
     public function entries(User $user, EloquentCollection $banks): Collection
@@ -48,18 +51,10 @@ class QuestionBankCatalog
             return collect();
         }
 
-        $banks->load([
-            'modules.courses',
-            'tracks.courses',
-            'tracks.module',
-            'lessons.modules.courses',
-            'lessons.tracks.courses',
-        ]);
-
         $questions = Question::query()
             ->whereIn('question_bank_id', $banks->modelKeys())
             ->where('status', 'published')
-            ->get(['id', 'question_bank_id', 'subject', 'topic', 'subtopic']);
+            ->get(['id', 'question_bank_id', 'subject', 'topic', 'subtopic', 'type']);
 
         $latestAttempts = QuestionAttempt::query()
             ->where('user_id', $user->id)
@@ -70,9 +65,8 @@ class QuestionBankCatalog
             ->keyBy('question_id');
 
         $questionsByBank = $questions->groupBy('question_bank_id');
-        $courses = $this->accessibleCourses($user)->keyBy('id');
 
-        return $banks->map(function (QuestionBank $bank) use ($questionsByBank, $latestAttempts, $courses): array {
+        return $banks->map(function (QuestionBank $bank) use ($questionsByBank, $latestAttempts): array {
             /** @var Collection<int, Question> $bankQuestions */
             $bankQuestions = $questionsByBank->get($bank->id, collect());
             $subjects = $this->rankedValues($bankQuestions->map(fn (Question $q) => QuestionTaxonomy::subject($q->subject)));
@@ -92,7 +86,11 @@ class QuestionBankCatalog
 
             $total = $bankQuestions->count();
             $wrong = $answered - $correct;
-            $courseIds = $this->courseIdsForBank($bank)->filter(fn (int $id) => $courses->has($id))->values();
+            $types = $bankQuestions
+                ->map(fn (Question $q) => self::TYPE_BY_QUESTION_TYPE[$q->type] ?? null)
+                ->filter()
+                ->unique()
+                ->values();
 
             return [
                 'bank' => $bank,
@@ -100,14 +98,8 @@ class QuestionBankCatalog
                 'topics' => $topics,
                 'subject_keys' => $subjects->map(fn (string $s) => QuestionTaxonomy::key($s))->all(),
                 'topic_keys' => $topics->map(fn (string $t) => QuestionTaxonomy::key($t))->all(),
-                'course_ids' => $courseIds->all(),
-                'course_names' => $courseIds->map(fn (int $id) => $courses->get($id)->name)->all(),
-                'context' => $bank->modules->pluck('name')
-                    ->merge($bank->tracks->pluck('name'))
-                    ->merge($bank->lessons->pluck('title'))
-                    ->filter()
-                    ->unique()
-                    ->values(),
+                'types' => $types->all(),
+                'board' => $this->boardLabel($bank->exam_board),
                 'search_text' => QuestionTaxonomy::key(implode(' ', array_filter([
                     $bank->title,
                     // Com a banca oculta, buscar pelo nome dela não deve revelar os cadernos.
@@ -143,12 +135,12 @@ class QuestionBankCatalog
             ->filter(fn (string $term) => mb_strlen($term) >= 2);
         $subject = QuestionTaxonomy::key($filters['materia'] ?? '');
         $topic = QuestionTaxonomy::key($filters['assunto'] ?? '');
-        $course = (int) ($filters['curso'] ?? 0);
+        $type = $filters['tipo'] ?? '';
         $board = QuestionTaxonomy::key($filters['banca'] ?? '');
         $exam = QuestionTaxonomy::key($filters['concurso'] ?? '');
         $status = $filters['situacao'] ?? '';
 
-        return $entries->filter(function (array $entry) use ($terms, $subject, $topic, $course, $board, $exam, $status): bool {
+        return $entries->filter(function (array $entry) use ($terms, $subject, $topic, $type, $board, $exam, $status): bool {
             if ($terms->isNotEmpty() && $terms->contains(fn (string $term) => ! str_contains($entry['search_text'], $term))) {
                 return false;
             }
@@ -161,7 +153,7 @@ class QuestionBankCatalog
                 return false;
             }
 
-            if ($course > 0 && ! in_array($course, $entry['course_ids'], true)) {
+            if ($type !== '' && ! in_array($type, $entry['types'], true)) {
                 return false;
             }
 
@@ -200,8 +192,49 @@ class QuestionBankCatalog
                 fn (array $a, array $b) => ($a['accuracy'] ?? 101) <=> ($b['accuracy'] ?? 101),
                 fn (array $a, array $b) => $byTitle($a) <=> $byTitle($b),
             ]),
-            default => $entries->sortBy($byTitle),
+            // Ordem natural: "2 - ..." antes de "10 - ...".
+            default => $entries->sort(fn (array $a, array $b) => strnatcmp($byTitle($a), $byTitle($b))),
         };
+    }
+
+    /**
+     * Agrupa os cadernos (já filtrados e ordenados) por matéria e, dentro dela, por assunto.
+     * Cada grupo traz os totais do aluno para o resumo da matéria.
+     *
+     * @param  Collection<int, array<string, mixed>>  $entries
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function group(Collection $entries): Collection
+    {
+        $groupKey = fn (?string $value, string $fallback): string => QuestionTaxonomy::key($value ?? '') ?: '~'.$fallback;
+
+        return $entries
+            ->groupBy(fn (array $entry) => $groupKey($entry['subjects']->first(), 'outras materias'))
+            ->map(function (Collection $subjectEntries): array {
+                $answered = $subjectEntries->sum('answered');
+                $total = $subjectEntries->sum('total');
+
+                return [
+                    'subject' => $subjectEntries->first()['subjects']->first() ?? 'Outras matérias',
+                    'banks' => $subjectEntries->count(),
+                    'total' => $total,
+                    'answered' => $answered,
+                    'wrong' => $subjectEntries->sum('wrong'),
+                    'progress' => $total > 0 ? (int) round(($answered / $total) * 100) : 0,
+                    'accuracy' => $answered > 0 ? (int) round(($subjectEntries->sum('correct') / $answered) * 100) : null,
+                    'topics' => $subjectEntries
+                        ->groupBy(fn (array $entry) => QuestionTaxonomy::key($entry['topics']->first() ?? '') ?: '~outros assuntos')
+                        ->map(fn (Collection $topicEntries, string $key) => [
+                            'key' => $key,
+                            'topic' => $topicEntries->first()['topics']->first() ?? 'Outros assuntos',
+                            'entries' => $topicEntries->values(),
+                        ])
+                        ->sortKeys(SORT_NATURAL)
+                        ->values(),
+                ];
+            })
+            ->sortKeys(SORT_NATURAL)
+            ->values();
     }
 
     /**
@@ -211,59 +244,35 @@ class QuestionBankCatalog
      * @param  Collection<int, array<string, mixed>>  $entries
      * @return array<string, Collection<int, array{value: string, label: string, count: int}>>
      */
-    public function facets(Collection $entries, ?string $selectedSubject, User $user): array
+    public function facets(Collection $entries, ?string $selectedSubject): array
     {
         $subjectKey = QuestionTaxonomy::key($selectedSubject);
         $topicSource = $subjectKey === ''
             ? $entries
             : $entries->filter(fn (array $entry) => in_array($subjectKey, $entry['subject_keys'], true));
 
-        $courses = $this->accessibleCourses($user)->keyBy('id');
-
         return [
             'subjects' => $this->facetFromLists($entries->pluck('subjects')),
             'topics' => $this->facetFromLists($topicSource->pluck('topics')),
-            'boards' => $this->facetFromLists($entries->map(fn (array $entry) => collect([Str::upper((string) $entry['bank']->exam_board)]))),
+            'boards' => $this->facetFromLists($entries->map(fn (array $entry) => collect([$entry['board']]))),
             'exams' => $this->facetFromLists($entries->map(fn (array $entry) => collect([$entry['bank']->exam_name]))),
-            'courses' => $entries->flatMap(fn (array $entry) => $entry['course_ids'])
-                ->countBy()
-                ->map(fn (int $count, int $id) => [
-                    'value' => (string) $id,
-                    'label' => $courses->get($id)?->name ?? '',
-                    'count' => $count,
+            'types' => collect(self::TYPES)
+                ->map(fn (string $label, string $value) => [
+                    'value' => $value,
+                    'label' => $label,
+                    'count' => $entries->filter(fn (array $entry) => in_array($value, $entry['types'], true))->count(),
                 ])
-                ->filter(fn (array $option) => $option['label'] !== '')
-                ->sortBy(fn (array $option) => QuestionTaxonomy::key($option['label']))
+                ->filter(fn (array $option) => $option['count'] > 0)
                 ->values(),
         ];
     }
 
-    /**
-     * @return EloquentCollection<int, Course>
-     */
-    protected function accessibleCourses(User $user): EloquentCollection
+    /** Banca em maiúsculas ("vunesp" e "VUNESP" viram a mesma opção). */
+    protected function boardLabel(?string $board): ?string
     {
-        return $this->accessibleCourses[$user->id] ??= $user->availableCoursesQuery()
-            ->where('status', 'published')
-            ->get(['courses.id', 'courses.name']);
-    }
+        $board = Str::of((string) $board)->squish()->upper()->value();
 
-    /**
-     * @return Collection<int, int>
-     */
-    protected function courseIdsForBank(QuestionBank $bank): Collection
-    {
-        $fromModules = $bank->modules->flatMap(fn (CourseModule $module) => $module->courses->pluck('id')->push($module->course_id));
-        $fromTracks = $bank->tracks->flatMap(fn (CourseModuleTrack $track) => $track->courses->pluck('id')->push($track->module?->course_id));
-        $fromLessons = $bank->lessons->flatMap(fn (Lesson $lesson) => collect([$lesson->course_id])
-            ->merge($lesson->modules->flatMap(fn (CourseModule $module) => $module->courses->pluck('id')))
-            ->merge($lesson->tracks->flatMap(fn (CourseModuleTrack $track) => $track->courses->pluck('id'))));
-
-        return $fromModules->merge($fromTracks)->merge($fromLessons)
-            ->filter()
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values();
+        return $board !== '' ? $board : null;
     }
 
     /**
