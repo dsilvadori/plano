@@ -1071,6 +1071,66 @@ class StudyPlanGeneratorTest extends TestCase
         );
     }
 
+    public function test_questions_block_indicates_the_subjects_and_topics_studied_that_day(): void
+    {
+        $course = Course::factory()->create();
+        $student = User::factory()->create();
+        $student->courses()->attach($course, ['source' => 'manual']);
+
+        $module = CourseModule::factory()->create([
+            'course_id' => $course->id,
+            'name' => 'Português',
+            'type' => 'basic',
+            'workload_minutes' => 30,
+            'sort_order' => 1,
+        ]);
+        $track = CourseModuleTrack::query()->create([
+            'course_module_id' => $module->id,
+            'name' => 'Classes de Palavras',
+            'slug' => 'classes-de-palavras',
+            'sort_order' => 1,
+            'status' => 'published',
+        ]);
+        $lesson = Lesson::factory()->create([
+            'title' => 'Substantivo',
+            'duration_seconds' => 1200,
+            'sort_order' => 1,
+            'status' => 'published',
+        ]);
+        $track->lessons()->attach($lesson->id, ['sort_order' => 1]);
+
+        $startDate = now()->startOfWeek(CarbonInterface::MONDAY);
+
+        $plan = app(StudyPlanGenerator::class)->generate(
+            $student,
+            $course,
+            null,
+            $startDate->toDateString(),
+            $startDate->toDateString(),
+            ['monday'],
+            ['monday' => 60],
+            'balanced',
+        );
+
+        $questions = $plan->items()->where('type', 'questions')->orderBy('sort_order')->firstOrFail();
+
+        $this->assertSame('Resolva questões de Português (Classes de Palavras).', $questions->description);
+    }
+
+    public function test_legacy_questions_block_description_is_shown_as_a_topic_indication(): void
+    {
+        $item = new \App\Models\StudyPlanItem([
+            'type' => 'questions',
+            'description' => 'Reserva de até 15 minutos. Dica: resolva as questões de fixação da IA nas aulas de Português e Matemática e complemente com o Banco de Questões.',
+        ]);
+
+        $this->assertSame('Resolva questões de Português e Matemática.', $item->display_description);
+
+        $item->description = 'Reserva de até 15 minutos. Dica: resolva as questões de fixação da IA nas aulas já estudadas e complemente com o Banco de Questões.';
+
+        $this->assertSame('Resolva questões das matérias já estudadas.', $item->display_description);
+    }
+
     public function test_sync_published_lessons_attaches_every_track_lesson_that_fits_inside_one_plan_block(): void
     {
         $course = Course::factory()->create();
@@ -2026,8 +2086,9 @@ class StudyPlanGeneratorTest extends TestCase
 
             $this->assertNotNull($questions);
             $this->assertNotNull($review);
-            $this->assertStringContainsString('questões de fixação da IA', $questions->description);
-            $this->assertStringContainsString('Banco de Questões', $questions->description);
+            $this->assertStringStartsWith('Resolva questões de ', $questions->description);
+            $this->assertStringNotContainsString('fixação da IA', $questions->description);
+            $this->assertStringNotContainsString('Reserva de até', $questions->description);
             $this->assertStringContainsString('resumo, os mapas mentais e o ebook', $review->description);
 
             foreach ($firstDay->whereIn('type', ['basic', 'specific']) as $theoryItem) {

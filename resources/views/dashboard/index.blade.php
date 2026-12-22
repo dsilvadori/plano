@@ -174,7 +174,7 @@
                     <div class="card-subtle">
                         <p class="text-sm font-semibold text-white">{{ $task->title }}</p>
                         <p class="mt-1 text-xs uppercase tracking-[0.2em] text-amber-300">{{ $task->scheduled_date->format('d/m') }} • {{ $task->estimated_minutes }} min</p>
-                        <p class="mt-2 text-sm text-slate-400">{{ $task->description }}</p>
+                        <p class="mt-2 text-sm text-slate-400">{{ $task->display_description }}</p>
                     </div>
                 @empty
                     <div class="card-subtle">

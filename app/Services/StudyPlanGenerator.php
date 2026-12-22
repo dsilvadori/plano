@@ -32,6 +32,9 @@ class StudyPlanGenerator
     /** Matérias com teoria no dia atual da geração. */
     protected array $reserveDayModules = [];
 
+    /** Assuntos (trilhas) estudados no dia atual, por matéria. */
+    protected array $reserveDayTopics = [];
+
     protected int $reserveRotationCursor = 0;
 
     public function generate(
@@ -1046,6 +1049,7 @@ class StudyPlanGenerator
             }
 
             $this->reserveDayModules = [];
+            $this->reserveDayTopics = [];
 
             $remainingToday = (int) ($availableMinutesByDay[$dayKey] ?? 0);
             if ($remainingToday < 15) {
@@ -1624,7 +1628,7 @@ class StudyPlanGenerator
         ]);
 
         $this->attachOnlineLessonsToItem($item, $module, $lessonNames, $lessonBlock['track_names'] ?? [], $lessonBlock['lesson_ids'] ?? []);
-        $this->rememberStudiedModule($module);
+        $this->rememberStudiedModule($module, $lessonBlock['track_names'] ?? []);
 
         $remainingByModule[$module->id] -= $estimatedMinutes;
         $lessonStates[$module->id] = $lessonBlock['state'];
@@ -2514,9 +2518,7 @@ class StudyPlanGenerator
             return [
                 $module,
                 'Bloco '.$blockNumber.' · Questões',
-                $topic !== ''
-                    ? 'Reserva de até '.$plannedMinutes.' minutos. Dica: resolva as questões de fixação da IA nas aulas de '.$topic.' e complemente com o Banco de Questões.'
-                    : 'Reserva de até '.$plannedMinutes.' minutos. Dica: resolva as questões de fixação da IA nas aulas já estudadas e complemente com o Banco de Questões.',
+                $this->questionsIndication($referenceModules),
             ];
         }
 
@@ -2525,6 +2527,32 @@ class StudyPlanGenerator
             'Bloco '.$blockNumber.' · Bloco complementar',
             'Reserva de até '.$plannedMinutes.' minutos para reforçar o conteúdo mais relevante da sua trilha.',
         ];
+    }
+
+    /**
+     * Indicação do bloco de questões: só as matérias e os assuntos a resolver.
+     * Ex.: "Resolva questões de Português (Classes de Palavras) e Matemática (Porcentagem)."
+     *
+     * @param  array<int, CourseModule>  $referenceModules
+     */
+    protected function questionsIndication(array $referenceModules): string
+    {
+        $subjects = collect($referenceModules)
+            ->map(function (CourseModule $module): string {
+                $topics = $this->reserveDayTopics[$module->id] ?? [];
+                $name = trim($module->name);
+
+                return $topics !== [] ? $name.' ('.implode(', ', $topics).')' : $name;
+            })
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($subjects->isEmpty()) {
+            return 'Resolva questões das matérias já estudadas.';
+        }
+
+        return 'Resolva questões de '.$subjects->join(', ', ' e ').'.';
     }
 
     protected function isTheoryItem(StudyPlanItem $item): bool
@@ -2536,6 +2564,7 @@ class StudyPlanGenerator
     {
         $this->reserveStudiedModules = [];
         $this->reserveDayModules = [];
+        $this->reserveDayTopics = [];
         $this->reserveRotationCursor = 0;
 
         foreach ($studiedModuleNames as $moduleName) {
@@ -2548,9 +2577,16 @@ class StudyPlanGenerator
         }
     }
 
-    protected function rememberStudiedModule(CourseModule $module): void
+    protected function rememberStudiedModule(CourseModule $module, array $topics = []): void
     {
         $this->reserveDayModules[$module->id] = $module;
+        $this->reserveDayTopics[$module->id] = collect($this->reserveDayTopics[$module->id] ?? [])
+            ->merge($topics)
+            ->map(fn ($topic): string => trim((string) $topic))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
         $this->reserveStudiedModules[$module->id] ??= $module;
     }
 
