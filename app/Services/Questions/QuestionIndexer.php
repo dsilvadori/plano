@@ -149,19 +149,39 @@ class QuestionIndexer
     }
 
     /**
-     * Referência no padrão "VUNESP - Cargo/Órgão/2026", usado nos PDFs importados.
+     * Lê a prova de origem dentro da referência, que costuma trazer também a página do PDF e o assunto:
+     * "PDF p. 4; VUNESP - Cargo (Órgão)/Órgão/Área/2026 | Assunto" ou "QUADRIX | Órgão | Cargo | 2024 | p. 2".
      *
      * @return array{board: ?string, position: ?string, institution: ?string, year: ?int}
      */
     protected function parseReference(?string $reference): array
     {
-        $empty = ['board' => null, 'position' => null, 'institution' => null, 'year' => null];
+        $reference = (string) $reference;
 
-        if (! preg_match('/^\s*(.{2,60}?)\s+-\s+(.+)\/([^\/]+)\/((?:19|20)\d{2})\s*$/u', (string) $reference, $match)) {
-            return $empty;
+        if (preg_match('/^\s*(\p{Lu}{2,20})\s*\|\s*([^|]+?)\s*\|\s*(?:([^|]+?)\s*\|\s*((?:19|20)\d{2})|((?:19|20)\d{2})\s*\|\s*([^|]+?))\s*(?:\||$)/u', $reference, $match)) {
+            return [
+                'board' => $match[1],
+                'institution' => $match[2],
+                'position' => $match[3] !== '' ? $match[3] : $match[6],
+                'year' => (int) ($match[4] !== '' ? $match[4] : $match[5]),
+            ];
         }
 
-        return ['board' => $match[1], 'position' => trim($match[2]), 'institution' => trim($match[3]), 'year' => (int) $match[4]];
+        if (! preg_match('/(?:^|[;|,]|\.\s|\s[-–]\s)\s*((?!P[áa]gina|PDF|Quest)\p{Lu}[^;|,\/]{1,40}?)\s+-\s+([^;|\/]+?)(?:\s*\(((?:[^();|\/]|\([^()]*\))+)\))?(?:\/([^;|\/]+)(?:\/[^;\/]+)*?)?\/((?:19|20)\d{2})(?!\d)/u', $reference, $match)) {
+            return ['board' => null, 'position' => null, 'institution' => null, 'year' => null];
+        }
+
+        // "Ag (Pref Itapevi)/Pref Itapevi/Área/2023", "Escrevente/TJ SP/2023" ou "Esc (TJ SP)/2007".
+        $institution = trim($match[4] !== '' ? $match[4] : $match[3]);
+
+        if ($institution === '') {
+            return ['board' => null, 'position' => null, 'institution' => null, 'year' => null];
+        }
+
+        // "AuxP MPE SP/MPE SP": o órgão repetido não faz parte do cargo.
+        $position = preg_replace('/\s*'.preg_quote($institution, '/').'\s*$/u', '', trim($match[2]));
+
+        return ['board' => $match[1], 'position' => $position ?: null, 'institution' => $institution, 'year' => (int) $match[5]];
     }
 
     /** @param  array<string, string>  $map  trecho => valor */

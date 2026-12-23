@@ -461,4 +461,29 @@ class CentralQuestionBankTest extends TestCase
             \App\Support\QuestionTextRenderer::toExcerpt('Assinale a **correta** e ==preencha==: ______ texto ______.'),
         );
     }
+
+    public function test_exam_is_read_from_the_reference_formats_already_in_use(): void
+    {
+        $this->bank->update(['exam_board' => null, 'exam_year' => null]);
+
+        foreach ([
+            'PDF p. 16; VUNESP - ARH (Pref Itatiba)/Pref Itatiba/2025 Língua Portuguesa (Português) - Aposto' => ['VUNESP', 'ARH', 'Pref Itatiba', 2025],
+            'Página 11 do PDF; VUNESP - Cont (Pref Taubaté)/Pref Taubaté/2024; questão 38.' => ['VUNESP', 'Cont', 'Pref Taubaté', 2024],
+            'VUNESP - Ag (Pref Itapevi)/Pref Itapevi/Matemática/2023' => ['VUNESP', 'Ag', 'Pref Itapevi', 2023],
+            'Página 16 do PDF - VUNESP - Prof (Pref GRU)/Pref GRU/2021' => ['VUNESP', 'Prof', 'Pref GRU', 2021],
+            'PDF p. 21; VUNESP - Prof (Pref X)/Pref X/Ensino | Fundamental/Educação Física/2024; Língua Portuguesa' => ['VUNESP', 'Prof', 'Pref X', 2024],
+            'PDF p. 4/13 – VUNESP - Ag (CM Marília)/CM Marília/Segurança Legislativa/2025' => ['VUNESP', 'Ag', 'CM Marília', 2025],
+            'PDF p. 20-21; VUNESP - Esc (TJ SP)/2007; gabarito no PDF p. 22.' => ['VUNESP', 'Esc', 'TJ SP', 2007],
+            'Página 7 do PDF. IBAM - Ag (CM Itapeva (SP))/CM Itapeva (SP)/2025.' => ['IBAM', 'Ag', 'CM Itapeva (SP)', 2025],
+            'VUNESP - AuxP MPE SP/MPE SP/2019' => ['VUNESP', 'AuxP', 'MPE SP', 2019],
+            'QUADRIX | CAU-RN | Assistente Administrativo | 2024 | Q2520083 | p. 2' => ['QUADRIX', 'Assistente Administrativo', 'CAU-RN', 2024],
+            'QUADRIX | CRESS-PR | 2018 | Assistente Administrativo | item 77 | PDF p. 5' => ['QUADRIX', 'Assistente Administrativo', 'CRESS-PR', 2018],
+            'PDF p. 2 e p. 6 - Questão 1 - Lei nº 8.142/1990 - SUS' => [null, null, null, null],
+            'VC | TJSP Escrevente | Estilo VUNESP | Q01 | PDF p. 2; gab. 10' => [null, null, null, null],
+        ] as $reference => $expected) {
+            $question = $this->question(['source_reference' => $reference])->refresh();
+
+            $this->assertSame($expected, [$question->boardTerm?->name, $question->positionTerm?->name, $question->institutionTerm?->name, $question->effective_year], $reference);
+        }
+    }
 }
