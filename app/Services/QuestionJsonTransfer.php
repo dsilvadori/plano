@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Question;
 use App\Models\QuestionBank;
+use App\Services\Questions\QuestionImportFields;
 use App\Support\QuestionTaxonomy;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
@@ -88,6 +89,7 @@ class QuestionJsonTransfer
                         : $question->options->map(fn ($option): array => [
                             'letra' => $option->label,
                             'texto' => $option->text,
+                            ...(filled($option->commentary) ? ['comentario' => $option->commentary] : []),
                         ])->values()->all(),
                     'gabarito' => $question->answer_key,
                     'comentario' => $question->commentary,
@@ -100,6 +102,7 @@ class QuestionJsonTransfer
                         ->all(),
                     'descricao_imagem' => data_get($question->metadata, 'image_description'),
                     'posicao_imagem' => data_get($question->metadata, 'image_position'),
+                    ...QuestionImportFields::export($question),
                 ])->values()->all(),
             ])->values()->all(),
         ];
@@ -247,33 +250,16 @@ class QuestionJsonTransfer
                     'image_description' => $questionData['image_description'],
                     'image_position' => $questionData['image_position'],
                 ], fn ($value) => $value !== null)),
+                ...$questionData['extra'],
             ]);
             $question->save();
 
-            $this->syncOptions($question, $questionData['options']);
-            $question->syncCorrectOptionsFromAnswerKey();
+            $question->replaceOptions($questionData['options']);
 
             $byNumber->put($number, $question);
             $byStatement->put($this->statementKey($question->statement), $question);
             $summary[$isNew ? 'questions_created' : 'questions_updated']++;
         }
-    }
-
-    /**
-     * Atualiza as alternativas pela letra, sem apagar as que continuam (respostas dos alunos apontam para elas).
-     */
-    protected function syncOptions(Question $question, array $options): void
-    {
-        $current = $question->options()->get()->keyBy('label');
-        $labels = [];
-
-        foreach ($options as $sortOrder => $option) {
-            $labels[] = $option['label'];
-            $model = $current->get($option['label']) ?? $question->options()->make(['label' => $option['label']]);
-            $model->fill(['text' => $option['text'], 'sort_order' => $sortOrder + 1])->save();
-        }
-
-        $question->options()->whereNotIn('label', $labels)->delete();
     }
 
     protected function validationProblem(array $question): ?string
@@ -385,6 +371,7 @@ class QuestionJsonTransfer
             // Sem gabarito a questão não pode ir para o aluno.
             'status' => $answerKey === null && $status === 'published' ? 'review' : $status,
             'image_urls' => is_array($images) ? array_values(array_filter($images, 'is_string')) : (is_string($images) && $images !== '' ? [$images] : null),
+            'extra' => QuestionImportFields::extract(fn (array $keys): ?string => $this->stringValue($raw, $keys)),
             'image_description' => $this->stringValue($raw, ['descricao_imagem', 'image_description']),
             'image_position' => in_array($position, ['before_statement', 'after_statement'], true) ? $position : null,
         ];
@@ -408,6 +395,7 @@ class QuestionJsonTransfer
                     return [
                         'label' => $this->stringValue($option, ['letra', 'label', 'alternativa', 'letter']),
                         'text' => $this->stringValue($option, ['texto', 'text', 'conteudo']),
+                        'commentary' => $this->stringValue($option, ['comentario', 'commentary']),
                     ];
                 }
 
@@ -427,7 +415,7 @@ class QuestionJsonTransfer
 
                 $used[] = $label;
 
-                return ['label' => $label, 'text' => $option['text']];
+                return ['label' => $label, 'text' => $option['text'], 'commentary' => $option['commentary'] ?? null];
             })
             ->filter()
             ->values()

@@ -16,6 +16,7 @@ class QuestionOption extends Model
         'question_id',
         'label',
         'text',
+        'commentary',
         'is_correct',
         'sort_order',
     ];

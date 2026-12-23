@@ -1,6 +1,8 @@
 
 
 import Alpine from 'alpinejs';
+import '../css/questions.css';
+import './questions';
 
 window.Alpine = Alpine;
 

@@ -132,9 +132,11 @@ class QuestionBankResource extends Resource
                 ->acceptedFileTypes([
                     'application/pdf',
                     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    'text/csv',
+                    'text/plain',
                 ])
                 ->maxSize(20480)
-                ->helperText('Envie um PDF ou XLSX. Depois de salvar, use a ação "Importar questões".')
+                ->helperText('Envie um PDF, XLSX ou CSV. Depois de salvar, use a ação "Importar questões".')
                 ->columnSpanFull(),
         ]);
     }

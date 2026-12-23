@@ -20,6 +20,10 @@ class QuestionAttempt extends Model
         'is_correct',
         'answered_at',
         'metadata',
+        'source',
+        'simulation_attempt_id',
+        'question_version_id',
+        'seconds',
     ];
 
     protected $casts = [
@@ -27,6 +31,11 @@ class QuestionAttempt extends Model
         'answered_at' => 'datetime',
         'metadata' => 'array',
     ];
+
+    protected static function booted(): void
+    {
+        static::created(fn (QuestionAttempt $attempt) => QuestionUserState::record($attempt));
+    }
 
     public function user(): BelongsTo
     {

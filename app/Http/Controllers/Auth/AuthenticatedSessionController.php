@@ -31,6 +31,10 @@ class AuthenticatedSessionController extends Controller
             'last_login_at' => now(),
         ])->save();
 
+        if ($request->user()->isTeacher()) {
+            return redirect('/professor');
+        }
+
         return redirect()->intended(route('dashboard', absolute: false));
     }
 

@@ -37,7 +37,7 @@
 
         <div class="lg:pl-72">
             @php
-                $isWidePage = request()->routeIs('questions.show');
+                $isWidePage = request()->routeIs('questions.show', 'simulations.run');
                 $pageWidthClass = $isWidePage ? 'max-w-none' : 'max-w-7xl';
             @endphp
 

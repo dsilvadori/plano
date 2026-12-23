@@ -20,6 +20,9 @@ class EditQuestion extends EditRecord
         $data['statement'] = QuestionTextRenderer::toEditorHtml($data['statement'] ?? null);
         $data['commentary'] = QuestionTextRenderer::toEditorHtml($data['commentary'] ?? null, commentary: true);
 
+        $data['support_text'] = QuestionTextRenderer::toEditorHtml($data['support_text'] ?? null);
+        $data['teacher_commentary'] = QuestionTextRenderer::toEditorHtml($data['teacher_commentary'] ?? null, commentary: true);
+
         return $data;
     }
 

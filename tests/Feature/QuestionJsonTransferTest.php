@@ -82,7 +82,7 @@ class QuestionJsonTransferTest extends TestCase
     public function test_exported_json_imports_back_into_an_empty_platform(): void
     {
         $json = app(QuestionJsonTransfer::class)->exportToJson([$this->makeBank()]);
-        QuestionBank::query()->delete();
+        QuestionBank::query()->forceDelete();
 
         $summary = app(QuestionJsonTransfer::class)->importJson($json, publish: true);
 
@@ -201,7 +201,7 @@ class QuestionJsonTransferTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($admin);
         $json = app(QuestionJsonTransfer::class)->exportToJson([$this->makeBank()]);
-        QuestionBank::query()->delete();
+        QuestionBank::query()->forceDelete();
 
         Livewire::test(ListQuestionBanks::class)
             ->callAction('importJson', data: [
@@ -224,7 +224,7 @@ class QuestionJsonTransferTest extends TestCase
         $path = tempnam(sys_get_temp_dir(), 'questoes').'.json';
 
         $this->artisan('questions:export-json', ['path' => $path])->assertSuccessful();
-        QuestionBank::query()->delete();
+        QuestionBank::query()->forceDelete();
 
         $this->artisan('questions:import-json', ['path' => $path, '--publish' => true])
             ->expectsOutputToContain('Questões: 2 nova(s), 0 atualizada(s).')

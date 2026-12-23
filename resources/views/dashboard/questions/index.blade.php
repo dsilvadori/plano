@@ -17,8 +17,8 @@
             default => $value,
         };
     };
-    $urlWithout = fn (string ...$keys) => route('questions.index', collect($filters)->except([...$keys, 'page'])->filter(fn ($v, $k) => filled($v) && ! ($k === 'ordem' && $v === 'titulo'))->all());
-    $urlWith = fn (array $changes) => route('questions.index', collect($filters)->merge($changes)->filter(fn ($v, $k) => filled($v) && ! ($k === 'ordem' && $v === 'titulo'))->all());
+    $urlWithout = fn (string ...$keys) => route('questions.banks', collect($filters)->except([...$keys, 'page'])->filter(fn ($v, $k) => filled($v) && ! ($k === 'ordem' && $v === 'titulo'))->all());
+    $urlWith = fn (array $changes) => route('questions.banks', collect($filters)->merge($changes)->filter(fn ($v, $k) => filled($v) && ! ($k === 'ordem' && $v === 'titulo'))->all());
 @endphp
 
 <x-app-layout>
@@ -49,7 +49,9 @@
         </div>
     </x-slot>
 
-    <form method="GET" action="{{ route('questions.index') }}" class="card-panel" data-question-filters>
+    <x-question-tabs />
+
+    <form method="GET" action="{{ route('questions.banks') }}" class="card-panel mt-5" data-question-filters>
         <div class="flex flex-col gap-3 lg:flex-row lg:items-end">
             <div class="flex-1">
                 <label for="questions-search" class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Buscar</label>
@@ -158,7 +160,7 @@
                         <span aria-hidden="true">×</span>
                     </a>
                 @endforeach
-                <a href="{{ route('questions.index') }}" class="text-xs font-semibold text-slate-300 underline hover:text-white">Limpar filtros</a>
+                <a href="{{ route('questions.banks') }}" class="text-xs font-semibold text-slate-300 underline hover:text-white">Limpar filtros</a>
             </div>
         @endif
     </div>
@@ -270,7 +272,7 @@
             <div class="card-panel">
                 @if ($activeFilters->isNotEmpty())
                     <p class="text-sm text-slate-300">Nenhum caderno encontrado com esses filtros.</p>
-                    <a href="{{ route('questions.index') }}" class="mt-3 inline-flex rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-100">Limpar filtros</a>
+                    <a href="{{ route('questions.banks') }}" class="mt-3 inline-flex rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm font-semibold text-slate-100">Limpar filtros</a>
                 @else
                     <p class="text-sm text-slate-300">Ainda não há bancos de questões publicados.</p>
                 @endif

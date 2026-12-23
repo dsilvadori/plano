@@ -802,7 +802,7 @@ XML);
         ]);
 
         $this->actingAs($student)
-            ->get(route('questions.index'))
+            ->get(route('questions.banks'))
             ->assertOk()
             ->assertSee('Substantivo e adjetivo');
 

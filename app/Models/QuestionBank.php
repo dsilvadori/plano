@@ -2,17 +2,19 @@
 
 namespace App\Models;
 
+use App\Services\Questions\QuestionIndexer;
 use Database\Factories\QuestionBankFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class QuestionBank extends Model
 {
     /** @use HasFactory<QuestionBankFactory> */
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
         'course_id',
@@ -38,6 +40,24 @@ class QuestionBank extends Model
             // Banca em maiúsculas e sem espaços sobrando: "vunesp " e "VUNESP" são a mesma.
             $bank->exam_board = filled($bank->exam_board) ? mb_strtoupper(trim(preg_replace('/\s+/u', ' ', $bank->exam_board))) : null;
             $bank->exam_name = filled($bank->exam_name) ? trim(preg_replace('/\s+/u', ' ', $bank->exam_name)) : null;
+        });
+
+        static::saved(function (QuestionBank $bank): void {
+            // Banca, ano e concurso do caderno valem para as questões que não têm os próprios.
+            if ($bank->wasChanged(['exam_board', 'exam_year', 'exam_name'])) {
+                app(QuestionIndexer::class)->reindexAll($bank->id);
+            }
+
+            QuestionIndexer::forgetFacets();
+        });
+
+        // Excluir o caderno tira as questões do ar sem apagar o histórico dos alunos.
+        static::deleted(function (QuestionBank $bank): void {
+            if (! $bank->isForceDeleting()) {
+                $bank->questions()->update(['deleted_at' => now()]);
+            }
+
+            QuestionIndexer::forgetFacets();
         });
     }
 

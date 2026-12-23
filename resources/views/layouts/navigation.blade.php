@@ -96,7 +96,7 @@
                     <a href="{{ route('dashboard') }}" class="nav-pill {{ request()->routeIs('dashboard', 'courses.index', 'courses.show', 'courses.lessons.show') ? 'nav-pill-active' : '' }}">Início</a>
                     <a href="{{ route('courses.mine') }}" class="nav-pill {{ request()->routeIs('courses.mine') ? 'nav-pill-active' : '' }}">Meus cursos</a>
                     <a href="{{ route('study-plans.dashboard') }}" class="nav-pill {{ request()->routeIs('study-plans.dashboard') ? 'nav-pill-active' : '' }}">Plano de Estudos</a>
-                    <a href="{{ route('questions.index') }}" class="nav-pill {{ request()->routeIs('questions.*') ? 'nav-pill-active' : '' }}">Banco de questões</a>
+                    @include('layouts.partials.question-menu')
                     <a href="{{ route('community.index') }}" class="nav-pill {{ request()->routeIs('community.*') ? 'nav-pill-active' : '' }}">Comunidade</a>
                 @else
                     <a href="{{ route('dashboard') }}" class="nav-pill {{ request()->routeIs('dashboard') ? 'nav-pill-active' : '' }}">Início</a>
@@ -146,7 +146,7 @@
                 <a href="{{ route('dashboard') }}" class="nav-pill {{ request()->routeIs('dashboard', 'courses.index', 'courses.show', 'courses.lessons.show') ? 'nav-pill-active' : '' }}">Início</a>
                 <a href="{{ route('courses.mine') }}" class="nav-pill {{ request()->routeIs('courses.mine') ? 'nav-pill-active' : '' }}">Meus cursos</a>
                 <a href="{{ route('study-plans.dashboard') }}" class="nav-pill {{ request()->routeIs('study-plans.dashboard') ? 'nav-pill-active' : '' }}">Plano de Estudos</a>
-                <a href="{{ route('questions.index') }}" class="nav-pill {{ request()->routeIs('questions.*') ? 'nav-pill-active' : '' }}">Banco de questões</a>
+                @include('layouts.partials.question-menu')
                 <a href="{{ route('community.index') }}" class="nav-pill {{ request()->routeIs('community.*') ? 'nav-pill-active' : '' }}">Comunidade</a>
             @else
                 <a href="{{ route('dashboard') }}" class="nav-pill {{ request()->routeIs('dashboard') ? 'nav-pill-active' : '' }}">Início</a>
