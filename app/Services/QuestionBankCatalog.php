@@ -54,6 +54,8 @@ class QuestionBankCatalog
         $questions = Question::query()
             ->whereIn('question_bank_id', $banks->modelKeys())
             ->where('status', 'published')
+            ->where('is_annulled', false)
+            ->where('is_outdated', false)
             ->get(['id', 'question_bank_id', 'subject', 'topic', 'subtopic', 'type']);
 
         $latestAttempts = QuestionAttempt::query()

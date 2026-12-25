@@ -84,6 +84,39 @@ class TrialUsageLimiter
         return ! $trial || $this->consume($trial, self::QUESTION, $question->id, $this->questionsPerDay());
     }
 
+    /**
+     * Libera um conjunto de questões (simulado) de uma vez, ou nenhuma se passar do limite de hoje.
+     *
+     * @param  array<int, int>  $questionIds
+     */
+    public function allowQuestions(User $user, array $questionIds): bool
+    {
+        $trial = $this->questionTrial($user);
+        $limit = $this->questionsPerDay();
+
+        if (! $trial || $limit === 0) {
+            return true;
+        }
+
+        $known = DB::table('course_trial_usages')
+            ->where('course_trial_id', $trial->id)
+            ->where('kind', self::QUESTION)
+            ->whereIn('item_id', $questionIds)
+            ->pluck('item_id')
+            ->all();
+        $new = array_diff($questionIds, $known);
+
+        if ($this->usedToday($trial, self::QUESTION) + count($new) > $limit) {
+            return false;
+        }
+
+        foreach ($new as $questionId) {
+            $this->consume($trial, self::QUESTION, $questionId, $limit);
+        }
+
+        return true;
+    }
+
     public function lessonsLeftToday(CourseTrial $trial): ?int
     {
         return $this->leftToday($trial, self::LESSON, $this->lessonsPerDay());

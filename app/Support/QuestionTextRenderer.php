@@ -8,7 +8,7 @@ use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
 
 class QuestionTextRenderer
 {
-    protected const ALLOWED_TAGS = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'mark', 'sub', 'sup'];
+    protected const ALLOWED_TAGS = ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'mark', 'sub', 'sup', 'table', 'thead', 'tbody', 'tr', 'th', 'td'];
 
     public static function render(?string $text): HtmlString
     {
@@ -94,10 +94,16 @@ class QuestionTextRenderer
     public static function toPlainText(?string $text): string
     {
         $text = self::isHtml($text)
-            ? html_entity_decode(strip_tags(preg_replace('#</p>|<br\s*/?>#i', ' ', (string) $text) ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')
+            ? html_entity_decode(strip_tags(preg_replace('#</p>|</t[dh]>|<br\s*/?>#i', ' ', (string) $text) ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')
             : (string) $text;
 
         return trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+    }
+
+    /** Texto corrido para listas: sem tags e sem as marcações de negrito e destaque. */
+    public static function toExcerpt(?string $text): string
+    {
+        return self::toPlainText(preg_replace('/(\*\*|__|==)(?=[^\s_*=])(.+?)\1/s', '$2', (string) $text) ?? $text);
     }
 
     public static function isHtml(?string $text): bool
@@ -111,7 +117,10 @@ class QuestionTextRenderer
 
         $sanitizer ??= new HtmlSanitizer(array_reduce(
             self::ALLOWED_TAGS,
-            fn (HtmlSanitizerConfig $config, string $tag): HtmlSanitizerConfig => $config->allowElement($tag),
+            fn (HtmlSanitizerConfig $config, string $tag): HtmlSanitizerConfig => $config->allowElement(
+                $tag,
+                in_array($tag, ['th', 'td'], true) ? ['colspan', 'rowspan'] : [],
+            ),
             new HtmlSanitizerConfig(),
         ));
 

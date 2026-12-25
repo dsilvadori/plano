@@ -71,6 +71,7 @@ class UserForm
                         'admin' => 'Administrador',
                         'student' => 'Aluno',
                         'subscriber' => 'Assinante',
+                        'teacher' => 'Professor (painel de simulados)',
                     ])
                     ->live()
                     ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {

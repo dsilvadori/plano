@@ -2,9 +2,10 @@
 
 namespace App\Services;
 
-use App\Models\Question;
 use App\Models\QuestionBank;
 use App\Models\QuestionImportBatch;
+use App\Services\Questions\QuestionBankReplacer;
+use App\Services\Questions\QuestionImportFields;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -38,13 +39,8 @@ class QuestionSpreadsheetImporter
         ]);
 
         DB::transaction(function () use ($bank, $batch, $parsedQuestions): void {
-            $removedQuestions = $bank->questions()->count();
-            $bank->questions()->delete();
-
-            foreach ($parsedQuestions as $parsedQuestion) {
-                $question = Question::query()->create([
-                    'question_bank_id' => $bank->id,
-                    'course_id' => null,
+            $removedQuestions = app(QuestionBankReplacer::class)->replace($bank, array_map(fn (array $parsedQuestion): array => [
+                'attributes' => [
                     'number' => $parsedQuestion['number'],
                     'subject' => $parsedQuestion['subject'],
                     'topic' => $parsedQuestion['topic'],
@@ -62,21 +58,12 @@ class QuestionSpreadsheetImporter
                         'image_urls' => $parsedQuestion['image_urls'] ?? [],
                         'image_description' => $parsedQuestion['image_description'] ?? null,
                     ],
-                ]);
-
-                $options = ($parsedQuestion['type'] ?? 'multiple_choice') === 'true_false'
+                    ...($parsedQuestion['extra'] ?? []),
+                ],
+                'options' => ($parsedQuestion['type'] ?? 'multiple_choice') === 'true_false'
                     ? self::TRUE_FALSE_OPTIONS
-                    : $this->normalizeOptions($parsedQuestion['options']);
-
-                foreach ($options as $sortOrder => $option) {
-                    // is_correct é recalculado pelo model a partir do gabarito.
-                    $question->options()->create([
-                        'label' => $option['label'],
-                        'text' => $option['text'],
-                        'sort_order' => $sortOrder + 1,
-                    ]);
-                }
-            }
+                    : $this->normalizeOptions($parsedQuestion['options']),
+            ], $parsedQuestions));
 
             $batch->forceFill([
                 'status' => 'imported',
@@ -115,6 +102,10 @@ class QuestionSpreadsheetImporter
             throw new RuntimeException("Planilha não encontrada: {$path}");
         }
 
+        if (Str::lower(pathinfo($path, PATHINFO_EXTENSION)) === 'csv') {
+            return $this->finishParsing($this->parseRows($this->readCsvRows($path)));
+        }
+
         $archive = new ZipArchive();
 
         if ($archive->open($path) !== true) {
@@ -134,6 +125,15 @@ class QuestionSpreadsheetImporter
             $archive->close();
         }
 
+        return $this->finishParsing($questions);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $questions
+     * @return array<int, array<string, mixed>>
+     */
+    protected function finishParsing(array $questions): array
+    {
         $questions = collect($questions)
             ->unique('number')
             ->sortBy('number')
@@ -145,6 +145,35 @@ class QuestionSpreadsheetImporter
         }
 
         return $questions;
+    }
+
+    /**
+     * CSV exportado do Excel ou do Google Planilhas: separador e codificação detectados pelo conteúdo.
+     *
+     * @return array<int, array<int, string>>
+     */
+    protected function readCsvRows(string $path): array
+    {
+        $contents = preg_replace('/^\xEF\xBB\xBF/', '', (string) file_get_contents($path));
+
+        if (! mb_check_encoding($contents, 'UTF-8')) {
+            $contents = mb_convert_encoding($contents, 'UTF-8', 'Windows-1252');
+        }
+
+        $header = strtok($contents, "\n") ?: '';
+        $separator = collect([';', ',', "\t"])->sortByDesc(fn (string $candidate) => substr_count($header, $candidate))->first();
+        $stream = fopen('php://temp', 'r+');
+        fwrite($stream, $contents);
+        rewind($stream);
+        $rows = [];
+
+        while (($row = fgetcsv($stream, null, $separator, '"', '')) !== false) {
+            $rows[] = array_map(fn ($value): string => (string) $value, $row);
+        }
+
+        fclose($stream);
+
+        return $rows;
     }
 
     /**
@@ -180,6 +209,7 @@ class QuestionSpreadsheetImporter
                 return [
                     'label' => $label,
                     'text' => $text,
+                    'commentary' => $option['commentary'] ?? null,
                 ];
             })
             ->filter()
@@ -223,8 +253,8 @@ class QuestionSpreadsheetImporter
     protected function headerColumns(array $row): ?array
     {
         $headers = collect($row)
-            ->mapWithKeys(fn (string $value, string $column): array => [$this->normalizeHeader($value) => $column])
-            ->filter(fn (string $column, string $header): bool => $header !== '')
+            ->mapWithKeys(fn (string $value, string|int $column): array => [$this->normalizeHeader($value) => $column])
+            ->filter(fn (string|int $column, string $header): bool => $header !== '')
             ->all();
 
         if (! isset($headers['numero'], $headers['enunciado'])) {
@@ -254,6 +284,7 @@ class QuestionSpreadsheetImporter
                 return [
                     'label' => $label,
                     'text' => $text,
+                    'commentary' => $this->cell($row, $headers, ["comentario alternativa {$label}", "comentario {$label}"]),
                 ];
             })
             ->filter()
@@ -283,6 +314,7 @@ class QuestionSpreadsheetImporter
             'review_notes' => $this->cell($row, $headers, ['observacoes revisao', 'observacoes_revisao', 'observacoes']),
             'image_urls' => $this->imageUrlsFromRow($row, $headers),
             'image_description' => $this->cell($row, $headers, ['imagem descricao', 'imagem_descricao', 'descricao imagem', 'descricao_imagem']),
+            'extra' => QuestionImportFields::extract(fn (array $keys): ?string => $this->cell($row, $headers, $keys)),
         ];
     }
 

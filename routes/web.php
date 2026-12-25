@@ -10,6 +10,11 @@ use App\Http\Controllers\IntegrationWebhookController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicStorageController;
 use App\Http\Controllers\QuestionBankController;
+use App\Http\Controllers\QuestionNotebookController;
+use App\Http\Controllers\QuestionPerformanceController;
+use App\Http\Controllers\QuestionTrainingController;
+use App\Http\Controllers\SimulationAttemptController;
+use App\Http\Controllers\SimulationController;
 use App\Http\Controllers\StudyPlanController;
 use App\Http\Controllers\ThumbnailController;
 use App\Http\Controllers\TutoryWebhookController;
@@ -20,9 +25,7 @@ Route::get('/', function () {
         return redirect('/login');
     }
 
-    return auth()->user()->isAdmin()
-        ? redirect('/admin')
-        : redirect()->route('dashboard');
+    return redirect(auth()->user()->homeUrl());
 })->name('home');
 
 Route::post('/webhooks/tutory/{secret?}', TutoryWebhookController::class)
@@ -66,9 +69,46 @@ Route::middleware('auth')->group(function () {
     Route::post('/dashboard/cursos/{course:slug}/aulas/{lesson}/ia/panda', [CourseCatalogController::class, 'syncPandaAi'])->name('courses.lessons.ai.panda');
     Route::post('/dashboard/cursos/{course:slug}/aulas/{lesson}/concluir', [CourseCatalogController::class, 'completeLesson'])->name('courses.lessons.complete');
     Route::post('/dashboard/cursos/{course:slug}/aulas/{lesson}/comentarios', [CourseCatalogController::class, 'storeComment'])->name('courses.lessons.comments.store');
-    Route::get('/dashboard/questoes', [QuestionBankController::class, 'index'])->name('questions.index');
-    Route::get('/dashboard/questoes/{questionBank}', [QuestionBankController::class, 'show'])->name('questions.show');
+    Route::get('/dashboard/questoes', [QuestionTrainingController::class, 'index'])->name('questions.index');
+    Route::get('/dashboard/questoes/contagem', [QuestionTrainingController::class, 'count'])->name('questions.count');
+    Route::get('/dashboard/questoes/resolver/{question}', [QuestionTrainingController::class, 'solve'])->whereNumber('question')->name('questions.solve');
+    Route::post('/dashboard/questoes/{question}/situacao', [QuestionTrainingController::class, 'state'])->name('questions.state');
+    Route::post('/dashboard/questoes/{question}/reportar', [QuestionTrainingController::class, 'report'])
+        ->middleware('throttle:20,1')
+        ->name('questions.report');
+    Route::post('/dashboard/questoes/filtros', [QuestionTrainingController::class, 'saveFilter'])->name('questions.filters.store');
+    Route::delete('/dashboard/questoes/filtros/{filter}', [QuestionTrainingController::class, 'deleteFilter'])->name('questions.filters.destroy');
+    // Listas prontas (cadernos importados pela equipe), também abertas a partir das aulas.
+    Route::get('/dashboard/questoes/listas', [QuestionBankController::class, 'index'])->name('questions.banks');
+    Route::get('/dashboard/questoes/{questionBank}', [QuestionBankController::class, 'show'])->whereNumber('questionBank')->name('questions.show');
     Route::post('/dashboard/questoes/responder/{question}', [QuestionBankController::class, 'answer'])->name('questions.answer');
+
+    Route::get('/dashboard/simulados', [SimulationController::class, 'index'])->name('simulations.index');
+    Route::get('/dashboard/simulados/novo', [SimulationController::class, 'create'])->name('simulations.create');
+    Route::post('/dashboard/simulados', [SimulationController::class, 'store'])->name('simulations.store');
+    Route::get('/dashboard/simulados/professores', [SimulationController::class, 'teachers'])->name('simulations.teachers');
+    Route::post('/dashboard/simulados/pontos-fracos', [SimulationController::class, 'weakPoints'])->name('simulations.weak-points');
+    Route::get('/dashboard/simulados/{simulation}', [SimulationController::class, 'show'])->whereNumber('simulation')->name('simulations.show');
+    Route::post('/dashboard/simulados/{simulation}/iniciar', [SimulationController::class, 'start'])->name('simulations.start');
+    Route::post('/dashboard/simulados/{simulation}/duplicar', [SimulationController::class, 'duplicate'])->name('simulations.duplicate');
+    Route::delete('/dashboard/simulados/{simulation}', [SimulationController::class, 'destroy'])->name('simulations.destroy');
+    Route::get('/dashboard/simulados/prova/{attempt}', [SimulationAttemptController::class, 'run'])->name('simulations.run');
+    Route::post('/dashboard/simulados/prova/{attempt}/salvar', [SimulationAttemptController::class, 'save'])->name('simulations.save');
+    Route::post('/dashboard/simulados/prova/{attempt}/pausar', [SimulationAttemptController::class, 'pause'])->name('simulations.pause');
+    Route::post('/dashboard/simulados/prova/{attempt}/finalizar', [SimulationAttemptController::class, 'finish'])->name('simulations.finish');
+    Route::get('/dashboard/simulados/prova/{attempt}/resultado', [SimulationAttemptController::class, 'result'])->name('simulations.result');
+    Route::post('/dashboard/simulados/prova/{attempt}/refazer', [SimulationAttemptController::class, 'derive'])->name('simulations.derive');
+    Route::post('/dashboard/simulados/prova/{attempt}/caderno', [SimulationAttemptController::class, 'addToNotebook'])->name('simulations.notebook');
+
+    Route::get('/dashboard/cadernos', [QuestionNotebookController::class, 'index'])->name('notebooks.index');
+    Route::post('/dashboard/cadernos', [QuestionNotebookController::class, 'store'])->name('notebooks.store');
+    Route::get('/dashboard/cadernos/{notebook}', [QuestionNotebookController::class, 'show'])->name('notebooks.show');
+    Route::patch('/dashboard/cadernos/{notebook}', [QuestionNotebookController::class, 'update'])->name('notebooks.update');
+    Route::delete('/dashboard/cadernos/{notebook}', [QuestionNotebookController::class, 'destroy'])->name('notebooks.destroy');
+    Route::post('/dashboard/cadernos/{notebook}/questoes/{question}', [QuestionNotebookController::class, 'toggle'])->name('notebooks.toggle');
+    Route::post('/dashboard/cadernos/{notebook}/simulado', [QuestionNotebookController::class, 'simulate'])->name('notebooks.simulate');
+
+    Route::get('/dashboard/desempenho', QuestionPerformanceController::class)->name('performance.index');
     Route::get('/dashboard/planos', [StudyPlanController::class, 'index'])->name('study-plans.index');
     Route::get('/dashboard/plano/novo', [StudyPlanController::class, 'create'])->name('study-plans.create');
     Route::post('/dashboard/plano', [StudyPlanController::class, 'store'])->name('study-plans.store');
@@ -106,9 +146,7 @@ Route::middleware('auth')->group(function () {
         ->name('study-plans.destroy');
 
     Route::fallback(function () {
-        return auth()->user()?->isAdmin()
-            ? redirect('/admin')
-            : redirect()->route('dashboard');
+        return redirect(auth()->user()->homeUrl());
     });
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

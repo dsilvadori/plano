@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Question;
 use App\Models\QuestionAttempt;
 use App\Models\QuestionBank;
+use App\Models\QuestionVersion;
 use App\Models\StudyPlan;
 use App\Services\QuestionBankCatalog;
 use App\Services\TrialUsageLimiter;
@@ -104,7 +105,9 @@ class QuestionBankController extends Controller
             ->with(['options', 'attempts' => fn ($query) => $query
                 ->where('user_id', $user->id)
                 ->latest('answered_at')])
-            ->where('status', 'published');
+            ->where('status', 'published')
+            ->where('is_annulled', false)
+            ->where('is_outdated', false);
 
         $allQuestions = $query->get();
         $show = array_key_exists((string) $request->query('mostrar'), self::SHOW_FILTERS)
@@ -184,6 +187,7 @@ class QuestionBankController extends Controller
 
         $data = $request->validate([
             'question_option_id' => ['required', 'integer', 'exists:question_options,id'],
+            'seconds' => ['nullable', 'integer', 'min:0'],
         ]);
 
         $option = $question->options()->whereKey($data['question_option_id'])->firstOrFail();
@@ -204,8 +208,12 @@ class QuestionBankController extends Controller
             'question_id' => $question->id,
             'question_option_id' => $option->id,
             'answer_label' => $option->label,
-            'is_correct' => $option->is_correct,
+            // Questão anulada não conta como acerto nem como erro.
+            'is_correct' => $question->is_annulled ? null : $option->is_correct,
             'answered_at' => now(),
+            'question_version_id' => QuestionVersion::currentIds($question->newCollection([$question]))[$question->id],
+            // Aba esquecida aberta não deve distorcer o tempo médio.
+            'seconds' => isset($data['seconds']) ? min((int) $data['seconds'], 1800) : null,
         ]);
 
         if ($request->expectsJson()) {
@@ -215,6 +223,13 @@ class QuestionBankController extends Controller
                 'question_id' => $question->id,
                 'selected_option_id' => $option->id,
                 'is_correct' => (bool) $option->is_correct,
+                'is_annulled' => $question->is_annulled,
+                'teacher_commentary_html' => filled($question->teacher_commentary)
+                    ? (string) QuestionTextRenderer::renderCommentary($question->teacher_commentary)
+                    : null,
+                'option_commentaries' => $question->options
+                    ->filter(fn ($option) => filled($option->commentary))
+                    ->mapWithKeys(fn ($option) => [$option->id => (string) QuestionTextRenderer::renderInline($option->commentary)]),
                 'answer_key' => $question->answer_key ? strtoupper($question->answer_key) : null,
                 'commentary' => $question->commentary ?: 'Comentário em preparação.',
                 'commentary_html' => (string) QuestionTextRenderer::renderCommentary($question->commentary ?: 'Comentário em preparação.'),

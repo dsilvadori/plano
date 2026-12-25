@@ -30,7 +30,7 @@ class EditQuestionBank extends EditRecord
                 ->icon('heroicon-o-arrow-up-tray')
                 ->requiresConfirmation()
                 ->modalHeading('Importar questões')
-                ->modalDescription('O arquivo salvo neste banco será importado. PDF será convertido pela IA para o formato estruturado; XLSX será importado diretamente. As questões atuais serão substituídas.')
+                ->modalDescription('O arquivo salvo neste banco será importado. PDF será convertido pela IA para o formato estruturado; XLSX e CSV são importados diretamente. O caderno passa a ter as questões do arquivo: as que continuam são atualizadas e as que saíram deixam de aparecer, sem apagar o histórico dos alunos.')
                 ->action(function (QuestionPdfImporter $pdfImporter, QuestionSpreadsheetImporter $spreadsheetImporter): void {
                     if (blank($this->record->source_file_path)) {
                         Notification::make()
@@ -48,13 +48,13 @@ class EditQuestionBank extends EditRecord
                     try {
                         $batch = match ($extension) {
                             'pdf' => $pdfImporter->import($this->record->fresh(), auth()->id()),
-                            'xlsx' => $spreadsheetImporter->import($this->record->fresh(), $absolutePath, auth()->id()),
-                            default => throw new \RuntimeException('Envie um arquivo PDF ou XLSX.'),
+                            'xlsx', 'csv' => $spreadsheetImporter->import($this->record->fresh(), $absolutePath, auth()->id()),
+                            default => throw new \RuntimeException('Envie um arquivo PDF, XLSX ou CSV.'),
                         };
 
                         Notification::make()
                             ->title('Questões importadas.')
-                            ->body("Questões substituídas: {$batch->questions_imported}.")
+                            ->body("Questões no caderno: {$batch->questions_imported}.")
                             ->success()
                             ->send();
                     } catch (Throwable $exception) {

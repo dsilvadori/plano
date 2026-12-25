@@ -79,21 +79,21 @@ class QuestionBankFilterTest extends TestCase
         $this->bank('Frações I', [['Matemática', 'Operações com Frações - Parte IV']]);
 
         $this->actingAs($admin)
-            ->get(route('questions.index'))
+            ->get(route('questions.banks'))
             ->assertOk()
             ->assertSee('Língua Portuguesa <span class="opacity-70">(2)</span>', false)
             ->assertSee('Crase e regência')
             ->assertSee('Frações I');
 
         $this->actingAs($admin)
-            ->get(route('questions.index', ['materia' => 'Língua Portuguesa']))
+            ->get(route('questions.banks', ['materia' => 'Língua Portuguesa']))
             ->assertOk()
             ->assertSee('Crase e regência')
             ->assertSee('Substantivos')
             ->assertDontSee('Frações I');
 
         $this->actingAs($admin)
-            ->get(route('questions.index', ['assunto' => 'Operações com Frações']))
+            ->get(route('questions.banks', ['assunto' => 'Operações com Frações']))
             ->assertOk()
             ->assertSee('Frações I')
             ->assertDontSee('Crase e regência');
@@ -108,7 +108,7 @@ class QuestionBankFilterTest extends TestCase
         $this->bank('Porcentagem I', [['Matemática', 'Porcentagem']]);
 
         $html = $this->actingAs($student)
-            ->get(route('questions.index'))
+            ->get(route('questions.banks'))
             ->assertOk()
             ->assertSee('data-question-subject="lingua portuguesa"', false)
             ->assertSee('data-question-subject="matematica"', false)
@@ -119,7 +119,7 @@ class QuestionBankFilterTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/data-question-subject="matematica"\s+open/', $html);
 
         $filtered = $this->actingAs($student)
-            ->get(route('questions.index', ['materia' => 'Matemática']))
+            ->get(route('questions.banks', ['materia' => 'Matemática']))
             ->getContent();
 
         $this->assertMatchesRegularExpression('/data-question-subject="matematica"\s+open/', $filtered);
@@ -133,17 +133,17 @@ class QuestionBankFilterTest extends TestCase
         $this->bank('Caderno B', [['Matemática', 'Porcentagem']], ['exam_board' => 'fgv']);
 
         $this->actingAs($admin)
-            ->get(route('questions.index', ['q' => 'windows']))
+            ->get(route('questions.banks', ['q' => 'windows']))
             ->assertSee('Caderno A')
             ->assertDontSee('Caderno B');
 
         $this->actingAs($admin)
-            ->get(route('questions.index', ['banca' => 'FGV']))
+            ->get(route('questions.banks', ['banca' => 'FGV']))
             ->assertSee('Caderno B')
             ->assertDontSee('Caderno A');
 
         $this->actingAs($admin)
-            ->get(route('questions.index', ['concurso' => 'Gabaritando Contagem']))
+            ->get(route('questions.banks', ['concurso' => 'Gabaritando Contagem']))
             ->assertSee('Caderno A')
             ->assertDontSee('Caderno B');
     }
@@ -158,16 +158,16 @@ class QuestionBankFilterTest extends TestCase
         $this->answer($admin, $partial->questions()->first(), false);
         $this->answer($admin, $done->questions()->first(), true);
 
-        $this->actingAs($admin)->get(route('questions.index', ['situacao' => 'nao-iniciados']))
+        $this->actingAs($admin)->get(route('questions.banks', ['situacao' => 'nao-iniciados']))
             ->assertSee('Nunca aberto')->assertDontSee('Metade feita')->assertDontSee('Tudo feito');
 
-        $this->actingAs($admin)->get(route('questions.index', ['situacao' => 'em-andamento']))
+        $this->actingAs($admin)->get(route('questions.banks', ['situacao' => 'em-andamento']))
             ->assertSee('Metade feita')->assertDontSee('Nunca aberto')->assertDontSee('Tudo feito');
 
-        $this->actingAs($admin)->get(route('questions.index', ['situacao' => 'concluidos']))
+        $this->actingAs($admin)->get(route('questions.banks', ['situacao' => 'concluidos']))
             ->assertSee('Tudo feito')->assertDontSee('Metade feita');
 
-        $this->actingAs($admin)->get(route('questions.index', ['situacao' => 'com-erros']))
+        $this->actingAs($admin)->get(route('questions.banks', ['situacao' => 'com-erros']))
             ->assertSee('Metade feita')
             ->assertSee('Revisar 1 erro(s)')
             ->assertDontSee('Tudo feito');
@@ -182,7 +182,7 @@ class QuestionBankFilterTest extends TestCase
         $this->bank('Caderno de certo ou errado', [['Matemática', 'Juros']], ['question_type' => 'true_false']);
 
         $this->actingAs($student)
-            ->get(route('questions.index'))
+            ->get(route('questions.banks'))
             ->assertOk()
             ->assertSee('filter-tipo', false)
             ->assertDontSee('filter-curso', false)
@@ -190,12 +190,12 @@ class QuestionBankFilterTest extends TestCase
             ->assertSee('Múltipla escolha (1)');
 
         $this->actingAs($student)
-            ->get(route('questions.index', ['tipo' => 'multipla-escolha']))
+            ->get(route('questions.banks', ['tipo' => 'multipla-escolha']))
             ->assertSee('Caderno de alternativas')
             ->assertDontSee('Caderno de certo ou errado');
 
         $this->actingAs($student)
-            ->get(route('questions.index', ['tipo' => 'certo-errado']))
+            ->get(route('questions.banks', ['tipo' => 'certo-errado']))
             ->assertSee('Caderno de certo ou errado')
             ->assertDontSee('Caderno de alternativas');
     }
@@ -210,7 +210,7 @@ class QuestionBankFilterTest extends TestCase
         $this->bank('Caderno em rascunho', [['Matemática', 'Juros']], ['status' => 'draft']);
 
         $this->actingAs($student)
-            ->get(route('questions.index'))
+            ->get(route('questions.banks'))
             ->assertOk()
             ->assertSee('Caderno de outro curso')
             ->assertDontSee('Caderno em rascunho');
@@ -284,14 +284,14 @@ class QuestionBankFilterTest extends TestCase
 
         // Variações de caixa viram uma só banca.
         $this->actingAs($student)
-            ->get(route('questions.index'))
+            ->get(route('questions.banks'))
             ->assertOk()
             ->assertSee('filter-banca', false)
             ->assertSee('VUNESP (2)')
             ->assertSee('>QUADRIX</span>', false);
 
         $this->actingAs($student)
-            ->get(route('questions.index', ['banca' => 'VUNESP']))
+            ->get(route('questions.banks', ['banca' => 'VUNESP']))
             ->assertSee('Caderno Porcentagem')
             ->assertSee('Caderno Juros')
             ->assertDontSee('Caderno Frações');
@@ -300,14 +300,14 @@ class QuestionBankFilterTest extends TestCase
 
         // Oculta: filtro pela URL é ignorado e a busca não encontra cadernos pela banca.
         $this->actingAs($student)
-            ->get(route('questions.index', ['banca' => 'QUADRIX']))
+            ->get(route('questions.banks', ['banca' => 'QUADRIX']))
             ->assertDontSee('filter-banca', false)
             ->assertSee('Caderno Porcentagem')
             ->assertSee('Caderno Frações')
             ->assertDontSee('Banca:');
 
         $this->actingAs($student)
-            ->get(route('questions.index', ['q' => 'quadrix']))
+            ->get(route('questions.banks', ['q' => 'quadrix']))
             ->assertDontSee('Caderno Frações');
     }
 }

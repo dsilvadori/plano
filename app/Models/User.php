@@ -76,7 +76,23 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->isAdmin();
+        // Professores só entram no painel próprio, que tem apenas os simulados deles.
+        return $this->isAdmin() || ($panel->getId() === 'professor' && $this->isTeacher());
+    }
+
+    public function isTeacher(): bool
+    {
+        return $this->role === 'teacher';
+    }
+
+    /** Página inicial conforme o perfil. */
+    public function homeUrl(): string
+    {
+        return match (true) {
+            $this->isAdmin() => '/admin',
+            $this->isTeacher() => '/professor',
+            default => route('dashboard'),
+        };
     }
 
     public function isAdmin(): bool

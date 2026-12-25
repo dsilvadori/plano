@@ -18,6 +18,8 @@ use App\Services\LessonFolderDuplicateMerger;
 use App\Services\PandaVideoClient;
 use App\Services\QuestionJsonTransfer;
 use App\Services\QuestionPdfImporter;
+use App\Services\Questions\QuestionIndexer;
+use App\Services\Questions\SimulationRunner;
 use App\Services\StudyPlanGenerator;
 use App\Support\LessonTitleNormalizer;
 use Illuminate\Foundation\Inspiring;
@@ -1014,3 +1016,19 @@ Artisan::command('questions:import-json {path : Arquivo JSON a importar} {--publ
 
     return 0;
 })->purpose('Importa questões de um JSON (formato exportado ou lista de questões) sem apagar as existentes');
+
+Artisan::command('questions:reindex', function (QuestionIndexer $indexer) {
+    $this->info($indexer->reindexAll().' questão(ões) reclassificada(s).');
+    $indexer->rebuildUserStates();
+    $this->info('Situação das questões por aluno recalculada a partir do histórico.');
+
+    return 0;
+})->purpose('Refaz os filtros do banco de questões e a situação das questões de cada aluno');
+
+Artisan::command('simulations:maintain', function (SimulationRunner $runner) {
+    $runner->maintain();
+
+    return 0;
+})->purpose('Encerra simulados com tempo esgotado e registra os que tiveram o gabarito liberado');
+
+\Illuminate\Support\Facades\Schedule::command('simulations:maintain')->everyFiveMinutes()->withoutOverlapping();

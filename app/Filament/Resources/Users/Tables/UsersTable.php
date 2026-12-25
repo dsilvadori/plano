@@ -42,6 +42,7 @@ class UsersTable
                         'admin' => 'Administrador',
                         'student' => 'Aluno',
                         'subscriber' => 'Assinante',
+                        'teacher' => 'Professor',
                         default => $state,
                     }),
                 TextColumn::make('phone')
@@ -86,6 +87,7 @@ class UsersTable
                         'admin' => 'Admin',
                         'student' => 'Aluno',
                         'subscriber' => 'Assinante',
+                        'teacher' => 'Professor',
                     ]),
             ])
             ->recordActions([

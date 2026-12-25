@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Question;
 use App\Models\QuestionBank;
 use App\Models\QuestionImportBatch;
+use App\Services\Questions\QuestionBankReplacer;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\DB;
@@ -92,13 +93,8 @@ PROMPT;
 
             DB::transaction(function () use ($bank, $batch, $parsedQuestions, $text): void {
                 $importedNumbers = collect($parsedQuestions)->pluck('number')->filter()->all();
-                $removedQuestions = $bank->questions()->count();
-                $bank->questions()->delete();
-
-                foreach ($parsedQuestions as $parsedQuestion) {
-                    $question = Question::query()->create([
-                        'question_bank_id' => $bank->id,
-                        'course_id' => null,
+                $removedQuestions = app(QuestionBankReplacer::class)->replace($bank, array_map(fn (array $parsedQuestion): array => [
+                    'attributes' => [
                         'number' => $parsedQuestion['number'],
                         'subject' => $parsedQuestion['subject'],
                         'topic' => $parsedQuestion['topic'],
@@ -111,17 +107,9 @@ PROMPT;
                             'import_batch_id' => $batch->id,
                             'raw_question' => $parsedQuestion['raw'],
                         ],
-                    ]);
-
-                    foreach ($this->normalizeOptionLabels($parsedQuestion['options']) as $sortOrder => $option) {
-                        $question->options()->create([
-                            'label' => $option['label'],
-                            'text' => $option['text'],
-                            'is_correct' => $parsedQuestion['answer_key'] && strtolower($parsedQuestion['answer_key']) === strtolower($option['label']),
-                            'sort_order' => $sortOrder + 1,
-                        ]);
-                    }
-                }
+                    ],
+                    'options' => $this->normalizeOptionLabels($parsedQuestion['options']),
+                ], $parsedQuestions));
 
                 $batch->forceFill([
                     'status' => 'imported',
