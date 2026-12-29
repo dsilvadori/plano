@@ -27,6 +27,8 @@ class SubscriptionActivatedNotification extends Notification
 
         if ($until !== null) {
             $mail->line("Acesso liberado até {$until}, renovado automaticamente a cada pagamento.");
+        } else {
+            $mail->line('Seu acesso é vitalício: não tem data para acabar.');
         }
 
         return $mail
