@@ -101,6 +101,7 @@ class PurchaseWebhookProcessor
         $existingUser = $previousUser !== null;
         $wasSubscriber = (bool) $previousUser?->isSubscriber();
         $hadActiveSubscription = (bool) $previousUser?->hasActiveSubscription();
+        $becameLifetime = $purchase->isLifetimeSubscription() && ! $previousUser?->hasLifetimeSubscription();
 
         $user = $this->upsertUser(
             studentData: $purchase->customer,
@@ -111,7 +112,9 @@ class PurchaseWebhookProcessor
         $linkedCourses = collect();
         $warning = null;
 
-        if ($user->isSubscriber()) {
+        if ($user->isSubscriber() && $purchase->isLifetimeSubscription()) {
+            $user->forceFill(['access_expires_at' => null])->save();
+        } elseif ($user->isSubscriber()) {
             $user->renewSubscriberAccess($wasSubscriber, $purchase->subscriptionAccessUntil);
         }
 
@@ -152,7 +155,7 @@ class PurchaseWebhookProcessor
             $sendAccessNotification = fn () => $user->sendSetPasswordNotification(
                 Password::broker('first_access')->createToken($user),
             );
-        } elseif ($user->isSubscriber() && ! $hadActiveSubscription) {
+        } elseif ($user->isSubscriber() && (! $hadActiveSubscription || $becameLifetime)) {
             $sendAccessNotification = fn () => $user->sendSubscriptionActivatedNotification();
         } elseif ($user->isStudent() && $linkedCourses->isNotEmpty()) {
             $sendAccessNotification = fn () => $user->sendCourseAccessGrantedNotification($linkedCourses);
@@ -195,7 +198,17 @@ class PurchaseWebhookProcessor
 
         $subscriptionRevoked = false;
 
-        if ($purchase->isSubscription() && $user->isSubscriber()) {
+        // Reembolso de uma mensalidade não derruba quem tem acesso sem prazo (ex.: migrou para a vitalícia).
+        $keepsLifetime = $purchase->isSubscription()
+            && ! $purchase->isLifetimeSubscription()
+            && $user->hasLifetimeSubscription();
+
+        if ($keepsLifetime && $removed->isEmpty()) {
+            return ['status' => 'processed', 'warning' => 'Reembolso de assinatura recebido, mas o aluno tem acesso sem prazo (vitalício): '
+                .'acesso mantido. Confira o aluno e encerre manualmente, se for o caso.'];
+        }
+
+        if ($purchase->isSubscription() && $user->isSubscriber() && ! $keepsLifetime) {
             $user->forceFill(['access_expires_at' => now()])->save();
             $subscriptionRevoked = true;
         }

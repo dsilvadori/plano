@@ -232,6 +232,61 @@ class GreennWebhookTest extends TestCase
         ]);
     }
 
+    protected function lifetimePayload(string $status = 'paid'): array
+    {
+        return $this->salePayload($status, [
+            'sale' => ['id' => 55001],
+            'product' => ['name' => 'Assinatura Vitalícia Vencendo Concursos', 'type' => 'TRANSACTION'],
+        ]);
+    }
+
+    public function test_lifetime_subscription_sold_as_product_has_no_expiration(): void
+    {
+        Notification::fake();
+        $course = $this->course();
+
+        $this->send($this->lifetimePayload())->assertOk()->assertJson(['status' => 'processed']);
+
+        $user = User::findByEmail('ana@email.com');
+        $this->assertTrue($user->isSubscriber());
+        $this->assertNull($user->access_expires_at);
+        $this->assertSame(1, Course::count());
+        Notification::assertSentTo($user, SetPasswordNotification::class);
+
+        $this->travel(5)->years();
+        $this->assertTrue($user->fresh()->hasPaidAccessToCourse($course));
+
+        $this->send($this->lifetimePayload('refunded'))->assertOk();
+        $this->assertFalse($user->fresh()->hasActiveSubscription());
+    }
+
+    public function test_monthly_subscriber_upgrading_to_lifetime_keeps_it_after_monthly_events(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create(['email' => 'ana@email.com', 'role' => 'subscriber', 'access_expires_at' => now()->addDays(10), 'last_login_at' => now()]);
+
+        $this->send($this->lifetimePayload())->assertOk();
+        $this->assertNull($user->fresh()->access_expires_at);
+        Notification::assertSentToTimes($user, SubscriptionActivatedNotification::class, 1);
+        $this->assertStringContainsString('vitalício', implode(' ', (new SubscriptionActivatedNotification)->toMail($user->fresh())->introLines));
+
+        // Mensalidade ainda ativa na Greenn: nem o pagamento nem o reembolso dela mexem no vitalício.
+        $this->send($this->subscriptionPayload())->assertOk();
+        $this->send(['currentStatus' => 'refunded'] + $this->subscriptionPayload())->assertOk();
+
+        $this->assertTrue($user->fresh()->hasLifetimeSubscription());
+        $this->assertStringContainsString('acesso mantido', WebhookEvent::where('event_id', 'sale:98765:refunded')->value('error_message'));
+    }
+
+    public function test_single_course_with_lifetime_in_the_name_does_not_unlock_everything(): void
+    {
+        Notification::fake();
+
+        $this->send($this->salePayload('paid', ['product' => ['name' => 'Curso INSS - acesso vitalício']]))->assertOk();
+
+        $this->assertTrue(User::findByEmail('ana@email.com')->isStudent());
+    }
+
     public function test_existing_user_who_never_logged_in_gets_first_access_email(): void
     {
         Notification::fake();

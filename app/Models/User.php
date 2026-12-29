@@ -152,6 +152,12 @@ class User extends Authenticatable implements FilamentUser
         }
     }
 
+    /** Assinante sem prazo: comprou a vitalícia ou o admin deixou a validade em branco. */
+    public function hasLifetimeSubscription(): bool
+    {
+        return $this->isSubscriber() && $this->access_expires_at === null;
+    }
+
     /**
      * Cursos do aluno cujo prazo de acesso já venceu.
      *

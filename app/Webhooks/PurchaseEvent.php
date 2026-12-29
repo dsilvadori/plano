@@ -4,6 +4,7 @@ namespace App\Webhooks;
 
 use App\Support\CrmStatus;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * Evento de compra já traduzido do formato de cada plataforma (Tutory, Greenn...).
@@ -42,6 +43,16 @@ final class PurchaseEvent
     public function isSubscription(): bool
     {
         return $this->subscription ?? str_contains(mb_strtolower($this->productName), 'assinatura');
+    }
+
+    /**
+     * Assinatura vitalícia: vendida como produto de pagamento único, libera todos os cursos sem prazo.
+     * Só "vitalício" no nome não basta, para um curso avulso vitalício não liberar a plataforma toda.
+     */
+    public function isLifetimeSubscription(): bool
+    {
+        return $this->isSubscription()
+            && str_contains(Str::lower(Str::ascii($this->productName)), 'vitalici');
     }
 
     public function email(): ?string
